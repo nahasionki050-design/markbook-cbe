@@ -8340,6 +8340,7 @@ function renderSadmin(){
     staffing: sadminStaffingHTML(school),
     checks: sadminChecksHTML(school),
     messages: tplSadminMessages(school, me),
+    staffsms: sadminTab==='staffsms' ? tplStaffMessages(school, me) : '',
     notices: sadNoticesHTML(school),
     duty: sadDutyHTML(school),
     staffatt: sadAttHTML(school),
@@ -8347,9 +8348,9 @@ function renderSadmin(){
     finance: `${tplFinanceAccounts(school)}
   `,
     admins: `<div class="card"><h2>🏫 School Admin Accounts</h2><div class="row"><div><label>Name</label><input id="saName"></div><div><label>Username</label><input id="saUser"></div><div><label>Password</label><input id="saPass" placeholder="blank = auto-generate"></div><div style="align-self:flex-end"><button onclick="addSadminAcct()">➕ Add</button></div></div>
-  <table style="margin-top:10px"><tr><th>Name</th><th>Username</th><th>Can message parents</th><th>Actions</th></tr>${school.sadmins.map(a=>`<tr><td>${escapeHtml(a.name)}</td><td>${escapeHtml(a.username)}${a.id===me.id?' <span class="small">(you)</span>':''}</td><td>${a.id===me.id?(a.canMessage===false?'<span class="badge BE">No</span>':'<span class="badge EE">Yes</span>'):`<button class="ghost" onclick="sadToggleMsgPerm('${a.id}')">${a.canMessage===false?'🔒 No — tap to allow':'✅ Yes — tap to block'}</button>`}</td><td><button class="ghost" onclick="resetSadminAcct('${a.id}')">🔑 Reset Password</button> ${a.id===me.id?'':`<button class="danger" onclick="delSadminAcct('${a.id}')">✕</button>`}</td></tr>`).join('')}</table></div>`};
-  const menu = [{group:'Overview', items:[['dashboard','🏠 Dashboard'],['teachers','👩‍🏫 Teachers'],['links','🔗 Portal Links']]},{group:'Messaging', items:[['messages','💬 Message Parents']]},{group:'Notices & staff', items:[['notices','📢 Notice Board'],['duty','🗓 Duty Rota'],['staffatt','🧾 Staff Attendance'],['staffrec','🪪 Staff Records (TSC No.)']]},{group:'Reports & tools', items:[['staffing','📊 Enrolment & Staffing'],['checks','✅ Needs Attention']]},{group:'Accounts', items:[['dos','🎓 DOS Accounts'],['finance','💰 Finance Accounts'],['admins','🏫 School Admins']]}];
-  const quick = portalQuick('gotoSadminTab',[['messages','💬 Message Parents'],['teachers','👩‍🏫 Teachers'],['notices','📢 Notices'],['duty','🗓 Duty'],['staffatt','🧾 Attendance'],['staffrec','🪪 Staff Records'],['staffing','📊 Enrolment'],['checks','✅ Needs Attention'],['links','🔗 Portal Links'],['dos','🎓 DOS'],['finance','💰 Finance'],['admins','🏫 Admins']]);
+  <table style="margin-top:10px"><tr><th>Name</th><th>Username</th><th>Can send SMS</th><th>Actions</th></tr>${school.sadmins.map(a=>`<tr><td>${escapeHtml(a.name)}</td><td>${escapeHtml(a.username)}${a.id===me.id?' <span class="small">(you)</span>':''}</td><td>${a.id===me.id?(a.canMessage===false?'<span class="badge BE">No</span>':'<span class="badge EE">Yes</span>'):`<button class="ghost" onclick="sadToggleMsgPerm('${a.id}')">${a.canMessage===false?'🔒 No — tap to allow':'✅ Yes — tap to block'}</button>`}</td><td><button class="ghost" onclick="resetSadminAcct('${a.id}')">🔑 Reset Password</button> ${a.id===me.id?'':`<button class="danger" onclick="delSadminAcct('${a.id}')">✕</button>`}</td></tr>`).join('')}</table></div>`};
+  const menu = [{group:'Overview', items:[['dashboard','🏠 Dashboard'],['teachers','👩‍🏫 Teachers'],['links','🔗 Portal Links']]},{group:'Messaging', items:[['messages','💬 Message Parents'],['staffsms','📨 Message Staff']]},{group:'Notices & staff', items:[['notices','📢 Notice Board'],['duty','🗓 Duty Rota'],['staffatt','🧾 Staff Attendance'],['staffrec','🪪 Staff Records (TSC No.)']]},{group:'Reports & tools', items:[['staffing','📊 Enrolment & Staffing'],['checks','✅ Needs Attention']]},{group:'Accounts', items:[['dos','🎓 DOS Accounts'],['finance','💰 Finance Accounts'],['admins','🏫 School Admins']]}];
+  const quick = portalQuick('gotoSadminTab',[['messages','💬 Message Parents'],['staffsms','📨 Message Staff'],['teachers','👩‍🏫 Teachers'],['notices','📢 Notices'],['duty','🗓 Duty'],['staffatt','🧾 Attendance'],['staffrec','🪪 Staff Records'],['staffing','📊 Enrolment'],['checks','✅ Needs Attention'],['links','🔗 Portal Links'],['dos','🎓 DOS'],['finance','💰 Finance'],['admins','🏫 Admins']]);
   app.innerHTML = portalShell({menu, tab:sadminTab, goto:'gotoSadminTab', side:school.name, headName:me.name, headSub:'School Admin · '+school.name}) + (sadminTab==='dashboard' ? P.dashboard + quick : (P[sadminTab]||P.dashboard));
 }
 
@@ -13735,7 +13736,7 @@ function retryFailedSms(logId){
   const credits = retry.reduce((n,r)=>n+smsSegments(r.message),0);
   if(credits > (school.smsCredits||0)){ toast(`Not enough credit: need ${credits}, have ${school.smsCredits||0}`,'err'); return; }
   if(!confirm(`Retry sending to ${retry.length} failed recipient(s) for ${credits} credit(s)?`)) return;
-  sendSmsBatch(school, retry, {type:'Retry: '+log.type.replace(/^Retry: /,''), audience: log.audience}, /Results/.test(log.type)?'smsResultsMsg':'smsAnnounceMsg');
+  sendSmsBatch(school, retry, {type:'Retry: '+log.type.replace(/^Retry: /,''), audience: log.audience, text: log.text||'', by: log.by||'', noun: /Staff/.test(log.type)?'staff member':'parent'}, /Results/.test(log.type)?'smsResultsMsg':'smsAnnounceMsg');
 }
 function smsFillExamOptions(){
   const school = currentSchool(); if(!school || !qs('#smsClass')) return;
@@ -13951,7 +13952,7 @@ async function sendSmsBatch(school, recipients, meta, msgElId){
   const smsPin = smsPinGate(msgElId); if(!smsPin) return;
   smsSending = true;
   const msgEl = qs('#'+msgElId);
-  document.querySelectorAll('button[onclick^="sendResultsSms"],button[onclick^="sendAnnouncementSms"],button[onclick^="retryFailedSms"],button[onclick^="pmSend"]').forEach(b=>b.disabled=true);
+  document.querySelectorAll('button[onclick^="sendResultsSms"],button[onclick^="sendAnnouncementSms"],button[onclick^="retryFailedSms"],button[onclick^="pmSend"],button[onclick^="stfSend"]').forEach(b=>b.disabled=true);
   if(msgEl) msgEl.innerHTML = '<p class="small">Sending… please don\'t close this page.</p>';
   const ctrl = new AbortController();
   const timer = setTimeout(()=>ctrl.abort(), 65000);
@@ -13975,8 +13976,8 @@ async function sendSmsBatch(school, recipients, meta, msgElId){
     const failedRecipients = recipients.filter(r=>failedNumbers.includes(normalizePhone(r.phone)));
     pushSmsLog(school, {id:uid('sms_'), ts:Date.now(), type:meta.type, audience:meta.audience, text:meta.text||'', by:meta.by||'', recipients:recipients.length, credits:data.creditsUsed||0, ok:true, sent:data.sent, failed:data.failed, failedNumbers, recipientsSnapshot:failedRecipients});
     saveDB(DB);
-    toast(`Sent to ${data.sent==null?recipients.length:data.sent} parent(s)${data.failed?`, ${data.failed} failed`:''}`);
-    if(session && session.role==='finance'){ if(msgEl) msgEl.innerHTML=`<div class="msg ok">Sent to ${data.sent==null?recipients.length:data.sent} parent(s)${data.failed?`, ${data.failed} failed`:''}.</div>`; } else rerenderRole();
+    toast(`Sent to ${data.sent==null?recipients.length:data.sent} ${meta.noun||'parent'}(s)${data.failed?`, ${data.failed} failed`:''}`);
+    if(session && session.role==='finance'){ if(msgEl) msgEl.innerHTML=`<div class="msg ok">Sent to ${data.sent==null?recipients.length:data.sent} ${meta.noun||'parent'}(s)${data.failed?`, ${data.failed} failed`:''}.</div>`; } else rerenderRole();
     return true;
   }catch(err){
     const timedOut = err && err.name==='AbortError';
@@ -13989,7 +13990,7 @@ async function sendSmsBatch(school, recipients, meta, msgElId){
   }finally{
     clearTimeout(timer);
     smsSending = false;
-    document.querySelectorAll('button[onclick^="sendResultsSms"],button[onclick^="sendAnnouncementSms"],button[onclick^="retryFailedSms"],button[onclick^="pmSend"]').forEach(b=>b.disabled=false);
+    document.querySelectorAll('button[onclick^="sendResultsSms"],button[onclick^="sendAnnouncementSms"],button[onclick^="retryFailedSms"],button[onclick^="pmSend"],button[onclick^="stfSend"]').forEach(b=>b.disabled=false);
   }
 }
 
@@ -14152,7 +14153,7 @@ function tplSadminMessages(school, me){
   if(!hasSmsConfig()) return `<div class="card"><h2>💬 Message Parents</h2><p class="msg err">⚠ SMS sending isn't set up for this deployment yet. This needs the one-time Cloud Function setup (see <b>GO_LIVE.md</b>). Meanwhile you can still reach parents through the <b>📢 Notice Board</b>.</p></div>`;
   setTimeout(()=>watchSmsBalances([school.code]), 0);
   const withPhone = school.students.filter(s=>s.parentPhone && s.parentPhone.trim()).length;
-  const log = (school.smsLog||[]).slice().reverse().slice(0,40);
+  const log = (school.smsLog||[]).filter(l=>!/Staff Message/.test(l.type)).reverse().slice(0,40);
   return `<div class="card"><h2>💬 Message Parents</h2>
     <p class="small">Write a custom SMS and send it to every parent, to chosen grades, to chosen learners, or only to parents who owe fees. Each parent gets their own personalised copy.</p>
     <div class="row">
@@ -14204,6 +14205,123 @@ async function pmSend(){
 function sadToggleMsgPerm(id){
   const sc = currentSchool(), a = sc.sadmins.find(x=>x.id===id); if(!a || a.id===session.userId) return;
   a.canMessage = (a.canMessage===false); saveDB(DB); toast(a.canMessage?`${a.name} can now message parents`:`${a.name} can no longer message parents`); renderSadmin();
+}
+
+/* ===================== School Admin: Message Staff (SMS) =====================
+   Uses the same credit wallet, SMS PIN and sendSmsBatch as parent messages. Extra data:
+   school.otherStaff (non-teaching staff), school.staffPhones (numbers set here, so DOS-owned
+   teacher records are never edited), school.staffTemplates. */
+let stfState = {aud:'all', picked:[], text:'', q:''};
+const STF_TPL = [
+  ['Staff meeting','Dear {name}, there will be a staff meeting on [DATE] at [TIME] in [VENUE]. Kindly attend.'],
+  ['Urgent meeting','URGENT: {name}, please report to [VENUE] at [TIME] today for a brief meeting.'],
+  ['Duty reminder','Dear {name}, this is a reminder that you are on duty this week. Please report by [TIME].'],
+  ['Marks deadline','Dear {name}, kindly submit all assessment marks by [DATE]. Thank you.'],
+  ['Opening day','Dear {name}, {school} opens on [DATE]. All staff should report by [TIME].'],
+  ['Appreciation','Dear {name}, thank you for your dedication and hard work. We appreciate you.']
+];
+const STF_AUD = [['all','All staff'],['teachers','Teachers'],['office','Admin, DOS and Finance'],['support','Support staff'],['duty','On duty this week'],['absent','Marked absent today'],['pick','Choose people']];
+function stfPeople(school){
+  const ph = school.staffPhones||{}, out = [];
+  const add = (list, group, role)=>(list||[]).forEach(x=>{ if(x.disabled) return; const key = group+':'+x.id;
+    out.push({key, id:x.id, group, name:x.name||x.username||'Staff', role:x.role||role, phone:ph[key]||x.phone||''}); });
+  add(school.teachers,'teacher','Teacher'); add(school.sadmins,'sadmin','School Admin'); add(school.dos,'dos','DOS');
+  add(school.finance,'finance','Finance'); add(school.otherStaff,'support','Support staff');
+  return out;
+}
+function stfAudience(school){
+  const A = stfState.aud, all = stfPeople(school), today = sadISO(new Date());
+  if(A==='teachers') return all.filter(p=>p.group==='teacher');
+  if(A==='office') return all.filter(p=>['sadmin','dos','finance'].includes(p.group));
+  if(A==='support') return all.filter(p=>p.group==='support');
+  if(A==='pick') return all.filter(p=>stfState.picked.includes(p.key));
+  if(A==='absent'){ const day = (school.staffAtt||{})[today]||{}; return all.filter(p=>p.group==='teacher' && (day[p.id]||{}).s==='A'); }
+  if(A==='duty'){ const wk = drMon(exIso(new Date())), ids = [];
+    (school.dutyRotas||[]).forEach(r=>{ const x = drPrune(school,drNorm(r)); if(x.published && x.cells[wk]) ids.push(...x.cells[wk].ids); });
+    return all.filter(p=>p.group==='teacher' && ids.includes(p.id)); }
+  return all;
+}
+function stfBuild(school){
+  const text = stfState.text.trim(), pool = stfAudience(school);
+  const items = [], missing = [];
+  pool.forEach(p=>{
+    if(!isValidSmsPhone(normalizePhone(p.phone))){ missing.push(p); return; }
+    const fill = t=>t.replace(/\{name\}/gi,()=>p.name).replace(/\{school\}/gi,()=>school.name||'');
+    items.push({phone:p.phone, message:fill(text)+'\n- '+(school.name||'School')});
+  });
+  const built = buildSmsRecipients(items);
+  return {text, missing, built, credits:built.recipients.reduce((n,r)=>n+smsSegments(r.message),0), unresolved:text.match(/\[[^\]]*\]/g)||[]};
+}
+function stfPreview(){
+  const el = qs('#stfPreview'); if(!el) return;
+  const school = currentSchool(), r = stfBuild(school), bal = school.smsCredits||0;
+  el.innerHTML = (r.text && r.built.recipients.length ? `<div style="background:#e9f6ec;border:1px solid #bfe8cc;border-radius:14px;padding:10px 12px;max-width:420px;white-space:pre-wrap">${escapeHtml(r.built.recipients[0].message)}</div>` : '')
+    + `<p><b>${r.built.recipients.length}</b> staff number(s) · <b>${r.text?r.credits:0}</b> credit(s) · balance ${bal}${r.text&&r.credits>bal?' <span class="badge BE">not enough credit</span>':''}</p>`
+    + (r.missing.length?`<p class="msg err">No valid phone number (will not receive it): ${r.missing.map(p=>escapeHtml(p.name)).join(', ')}</p>`:'')
+    + (r.unresolved.length?`<p class="msg err">Replace ${escapeHtml(r.unresolved.join(' '))} with real details before sending.</p>`:'');
+}
+function stfRedraw(){ const y = window.scrollY; renderSadmin(); window.scrollTo(0,y); }
+function stfPickRows(school){
+  const q = stfState.q.trim().toLowerCase();
+  return stfPeople(school).filter(p=>!q || (p.name+' '+p.role).toLowerCase().includes(q)).map(p=>`<label style="display:flex;gap:8px;align-items:center;padding:4px 0"><input type="checkbox" style="width:auto;margin:0" ${stfState.picked.includes(p.key)?'checked':''} onchange="stfPick('${p.key}',this.checked)"> ${escapeHtml(p.name)} <span class="small">${escapeHtml(p.role)}</span></label>`).join('') || '<p class="small">No match.</p>';
+}
+function stfPick(key,on){ stfState.picked = stfState.picked.filter(k=>k!==key); if(on) stfState.picked.push(key); stfPreview(); }
+function stfSetPhone(key,v){
+  const sc = currentSchool(), raw = v.trim();
+  if(raw && !isValidSmsPhone(normalizePhone(raw))){ toast('That phone number is not valid, so it was not saved','err'); stfRedraw(); return; }
+  sc.staffPhones = sc.staffPhones||{};
+  sc.staffPhones[key] = raw ? normalizePhone(raw) : '';
+  saveDB(DB); toast('Phone number saved'); stfRedraw();
+}
+function stfAddSupport(){
+  const name = qs('#stfName').value.trim(), role = qs('#stfRole').value.trim(), phone = normalizePhone(qs('#stfPhone').value);
+  if(!name || !isValidSmsPhone(phone)){ toast('Enter a name and a valid phone number','err'); return; }
+  const sc = currentSchool(); sc.otherStaff = sc.otherStaff||[];
+  sc.otherStaff.push({id:uid('os_'), name, role:role||'Support staff', phone}); saveDB(DB); toast('Staff member added'); stfRedraw();
+}
+function stfDelSupport(id){ if(!confirm('Remove this staff member?')) return; const sc = currentSchool(); sc.otherStaff = (sc.otherStaff||[]).filter(x=>x.id!==id); if(sc.staffPhones) delete sc.staffPhones['support:'+id]; saveDB(DB); stfRedraw(); }
+function stfUse(i){ stfState.text = STF_TPL[i][1]; stfRedraw(); }
+function stfUseSaved(i){ stfState.text = (currentSchool().staffTemplates||[])[i]||''; stfRedraw(); }
+function stfSaveTpl(){ const t = stfState.text.trim(); if(!t){ toast('Write the message first','err'); return; } const sc = currentSchool(); sc.staffTemplates = (sc.staffTemplates||[]).filter(x=>x!==t).concat(t).slice(-10); saveDB(DB); toast('Template saved'); stfRedraw(); }
+function tplStaffMessages(school, me){
+  const head = '<div class="card"><h2>📨 Message Staff</h2>';
+  if(me.canMessage===false) return head+'<p class="msg err">Your account is not allowed to send SMS. Ask the Head of Institution to switch it on under School Admins.</p></div>';
+  const ready = hasSmsConfig(), bal = school.smsCredits||0, S = stfState, people = stfPeople(school);
+  if(ready) setTimeout(()=>watchSmsBalances([school.code]),0);
+  setTimeout(stfPreview,0);
+  const saved = school.staffTemplates||[], log = (school.smsLog||[]).filter(l=>/Staff Message/.test(l.type)).reverse().slice(0,30);
+  return head+`${ready?'':'<p class="msg err">SMS sending is not set up for this deployment yet (see GO_LIVE.md). You can still add staff phone numbers below.</p>'}
+    <div class="row"><div><label>SMS credit balance</label><div class="linkbox"><span data-smsbal="${school.code}">${bal}</span></div></div>
+    <div><label>School SMS PIN (6 digits)</label><input id="smsPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" value="${escapeHtml(smsPinMem[school.code]||'')}" oninput="smsPinMem['${school.code}']=this.value.trim()"></div></div>
+    <label>Send to</label><div class="sch-chips">${STF_AUD.map(([k,l])=>`<button class="sch-chip ${S.aud===k?'on':''}" style="${S.aud===k?'background:var(--navy);color:#fff':''}" onclick="stfState.aud='${k}';stfRedraw()">${l}</button>`).join('')}</div>
+    ${S.aud==='pick'?`<input placeholder="Search by name or role" value="${escapeHtml(S.q)}" oninput="stfState.q=this.value;qs('#stfPick').innerHTML=stfPickRows(currentSchool())"><div id="stfPick" style="max-height:220px;overflow:auto">${stfPickRows(school)}</div>`:''}
+    <label>Templates</label><div class="sch-chips">${STF_TPL.map((t,i)=>`<button class="sch-chip" onclick="stfUse(${i})">${t[0]}</button>`).join('')}${saved.map((t,i)=>`<button class="sch-chip" onclick="stfUseSaved(${i})">⭐ ${escapeHtml(t.slice(0,24))}</button>`).join('')}</div>
+    <label>Message <span class="small">({name} and {school} are filled in for each person)</span></label>
+    <textarea rows="5" maxlength="600" oninput="stfState.text=this.value;stfPreview()">${escapeHtml(S.text)}</textarea>
+    <div id="stfPreview"></div>
+    <div class="flexbtns"><button onclick="stfSend()" ${ready?'':'disabled'}>📤 Send to staff</button><button class="ghost" onclick="stfSaveTpl()">Save as template</button></div>
+    <div id="smsAnnounceMsg"></div></div>
+  <div class="card"><h2>📱 Staff phone numbers</h2><p class="small">Change a number here and it is used for staff SMS.</p>
+    <div style="overflow-x:auto"><table><tr><th>Name</th><th>Role</th><th>Phone</th><th></th></tr>${people.map(p=>`<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.role)}</td><td><input type="tel" value="${escapeHtml(p.phone)}" placeholder="07..." onchange="stfSetPhone('${p.key}',this.value)"></td><td>${p.group==='support'?`<button class="ghost" onclick="stfDelSupport('${p.id}')">Remove</button>`:''}</td></tr>`).join('')}</table></div>
+    <h3>Add support staff (cook, driver, security and others)</h3>
+    <div class="row"><div><label>Name</label><input id="stfName"></div><div><label>Role</label><input id="stfRole"></div><div><label>Phone</label><input id="stfPhone" type="tel"></div></div>
+    <button onclick="stfAddSupport()">Add staff member</button></div>
+  <div class="card"><h2>Sent to staff</h2><div style="overflow-x:auto"><table><tr><th>When</th><th>By</th><th>Audience</th><th>Message</th><th>Credits</th><th>Status</th></tr>${log.map(l=>`<tr><td>${new Date(l.ts).toLocaleString()}</td><td>${escapeHtml(l.by||'—')}</td><td>${escapeHtml(l.audience)}</td><td class="small">${escapeHtml(l.text||'')}</td><td>${l.credits}</td><td>${l.ok?`Sent ${l.sent==null?l.recipients:l.sent}${l.failed?`, ${l.failed} failed <button class="ghost" onclick="retryFailedSms('${l.id}')">Retry</button>`:''}`:'Failed: '+escapeHtml(l.error||'')}</td></tr>`).join('')||'<tr><td colspan="6" class="small">No staff messages yet.</td></tr>'}</table></div></div>`;
+}
+async function stfSend(){
+  if(smsSending){ toast('A send is already in progress','err'); return; }
+  const school = currentSchool(), me = school.sadmins.find(x=>x.id===session.userId);
+  if(!me || me.canMessage===false || !hasSmsConfig()) return;
+  if(!smsPinGate('smsAnnounceMsg')) return;
+  const r = stfBuild(school), err = m=>{ qs('#smsAnnounceMsg').innerHTML = `<div class="msg err">${m}</div>`; };
+  if(!r.text) return err('Write a message first.');
+  if(r.unresolved.length) return err('Replace the placeholders in [square brackets] first.');
+  if(!r.built.recipients.length) return err('Nobody in this group has a valid phone number.');
+  if(r.credits > (school.smsCredits||0)) return err(`Not enough credit: need ${r.credits}, have ${school.smsCredits||0}.`);
+  const label = STF_AUD.find(a=>a[0]===stfState.aud)[1];
+  if(!confirm(`Send to ${r.built.recipients.length} staff number(s) (${label}) for ${r.credits} credit(s)?`)) return;
+  const ok = await sendSmsBatch(school, r.built.recipients, {type:'Staff Message', noun:'staff member', audience:label, text:r.text, by:me.name||''}, 'smsAnnounceMsg');
+  if(ok){ stfState.text=''; stfState.picked=[]; if(sadminTab==='staffsms') renderSadmin(); }
 }
 
 /* ============================= INIT ============================= */
