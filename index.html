@@ -10692,7 +10692,7 @@ function raBadge(school,classId,level){
 }
 function tplResultsAnalysis(school){
   return `<div class="card"><h2 class="no-print">📈 Results Analysis</h2>
-  <p class="small no-print">Ranks every grade by its mean score, names the best grade, shows score spread (standard deviation), most improved learners, gender comparison and learners needing support, and compares streams of the same grade (e.g. Grade 6 Blue vs Grade 6 Red — grades are grouped by the grade number in their name). Where the school has more than one level (Lower Primary, Upper Primary, Junior School, Senior School), learner-to-learner comparisons — most improved, needing support, top learners — are shown separately per level, since different levels sit different subjects and expectations and shouldn't be ranked against each other.</p>
+  <p class="small no-print">Ranks every grade by its mean score, names the best grade, shows score spread (standard deviation), top 10 learners per grade, top 3 per learning area, most improved learners, gender comparison, learners needing support and missing marks, and compares streams of the same grade (e.g. Grade 6 Blue vs Grade 6 Red — grades are grouped by the grade number in their name). Where the school has more than one level (Lower Primary, Upper Primary, Junior School, Senior School), learner-to-learner comparisons — most improved, needing support, top learners — are shown separately per level, since different levels sit different subjects and expectations and shouldn't be ranked against each other.</p>
   <div class="row no-print">
     <div><label>Term</label><select id="raTerm" onchange="raFillExams()"><option>Term 1</option><option>Term 2</option><option>Term 3</option></select></div>
     <div><label>Year</label><input id="raYear" type="number" value="${new Date().getFullYear()}" onchange="raFillExams()"></div>
@@ -10716,21 +10716,21 @@ function raCompute(school,term,year,exName){
     if(!exams.length || !areas.length) return;
     const sub=areas.map(()=>({sum:0,n:0,v:[],L:[]})), lrn=[], lv={};
     learners.forEach(s=>{
-      let any=false, tot=0;
+      let any=false, tot=0; const miss=[];
       areas.forEach((a,i)=>{
         if(!takesArea(school,s.id,a.id)) return;
         let sp=0, n=0;
         exams.forEach(ex=>{ const sc=(school.marks[ex.id]||{})[s.id]?.[a.id]; if(sc!=null){ sp+=pctOf(sc,ex.maxMarksByArea[a.id]??100); n++; } });
-        if(n){ any=true; tot+=sp/n; sub[i].sum+=sp/n; sub[i].n++; sub[i].v.push(sp/n); sub[i].L.push({s,pct:sp/n}); }
+        if(n){ any=true; tot+=sp/n; sub[i].sum+=sp/n; sub[i].n++; sub[i].v.push(sp/n); sub[i].L.push({s,pct:sp/n}); } else miss.push(a.name);
       });
       if(!any) return; // learners with no marks are not counted; missing areas count as 0, like the Cumulative Sheet
       const m=tot/Math.max(1,takenCount(school,s.id,areas)), l=gradeFor(school,m,cls.id).level;
-      lrn.push({s,mean:m,lv:l}); lv[l]=(lv[l]||0)+1;
+      lrn.push({s,mean:m,lv:l,miss}); lv[l]=(lv[l]||0)+1;
     });
     if(!lrn.length) return;
     const sumMeans=lrn.reduce((x,l)=>x+l.mean,0), mean=sumMeans/lrn.length;
     const tbl=gradingFor(school,cls.id).slice().sort((a,b)=>b.points-a.points), top=tbl.slice(0,2).map(g=>g.level);
-    stats.push({cls, glabel:raGradeLabel(cls.name), sect:ttLevel(cls.name), enrolled:learners.length, assessed:lrn.length, sumMeans, mean, lrn, lv,
+    stats.push({cls, noMarks:learners.filter(s=>!lrn.some(l=>l.s.id===s.id)), glabel:raGradeLabel(cls.name), sect:ttLevel(cls.name), enrolled:learners.length, assessed:lrn.length, sumMeans, mean, lrn, lv,
       tableLevels:tbl.map(g=>g.level), top, meet:top.reduce((n,l)=>n+(lv[l]||0),0),
       areas:areas.map((a,i)=>({name:a.name, aid:a.id, avg:sub[i].n?sub[i].sum/sub[i].n:null, v:sub[i].v, L:sub[i].L})), sd:raSD(lrn.map(l=>l.mean)), med:raMedian(lrn.map(l=>l.mean)), hi:Math.max(...lrn.map(l=>l.mean)), lo:Math.min(...lrn.map(l=>l.mean)), level:gradeFor(school,mean,cls.id)});
   });
@@ -10842,6 +10842,47 @@ function runResultsAnalysis(){
     <tr class="rc-total"><td colspan="3">Grade mean (all streams)</td><td>${gMean.toFixed(1)}%</td><td colspan="${1+subs.length}"></td></tr></table>
     <p class="small">Best stream: <b>${rows.filter(r=>r.grank===1).map(r=>escapeHtml(r.cls.name)).join(', ')}</b> &nbsp;|&nbsp; Gap between top and lowest stream: ${gap.toFixed(1)} points &nbsp;|&nbsp; Green cells = best stream in that learning area.</p></div>`;
   }).join('');
+  // ---- Top 3 learners per learning area (per grade). Ties share a position; each score carries its level. ----
+  const ordinal=n=>n===1?'1st':n===2?'2nd':'3rd';
+  const topAreaHtml=`<div class="ra-sec" style="margin-top:14px">${H('Top 3 Learners per Learning Area')}
+  <p class="small">For every grade: the three highest scorers in each learning area (mean % across the selected assessment). Learners with the same score share a position. <b>Lead</b> = how far the 1st learner is ahead of the grade's mean in that area. Learners who come 1st in two or more areas are listed as all-rounders under each grade.</p>
+  ${ranked.slice().sort((a,b)=>school.classes.indexOf(a.cls)-school.classes.indexOf(b.cls)).map(r=>{
+    const wins={};
+    const rows=r.areas.filter(a=>a.avg!=null && a.L && a.L.length).map(a=>{
+      const L=a.L.map(l=>({...l})).sort((x,y)=>y.pct-x.pct);
+      L.forEach((l,i)=>{ l.rk=(i>0 && L[i-1].pct.toFixed(1)===l.pct.toFixed(1))?L[i-1].rk:i+1; });
+      const top=L.filter(l=>l.rk<=3);
+      top.filter(l=>l.rk===1).forEach(l=>{ (wins[l.s.id]=wins[l.s.id]||{s:l.s,n:[]}).n.push(a.name); });
+      const cellFor=p=>{ const t=top.filter(l=>l.rk===p); return t.length?t.map(l=>`${escapeHtml(l.s.name)}${l.s.adm?' <span class="small">('+escapeHtml(l.s.adm)+')</span>':''}<br><b>${l.pct.toFixed(1)}%</b> ${raBadge(school,r.cls.id,gradeFor(school,l.pct,r.cls.id).level)}`).join('<hr style="border:0;border-top:1px dashed #cbd6e1;margin:3px 0">'):'—'; };
+      return `<tr><td style="text-align:left"><b>${escapeHtml(a.name)}</b></td><td>${a.avg.toFixed(1)}%</td>${[1,2,3].map(p=>`<td style="text-align:left">${cellFor(p)}</td>`).join('')}<td>${dv(L[0].pct-a.avg)}</td></tr>`;
+    });
+    if(!rows.length) return '';
+    const allr=Object.values(wins).filter(w=>w.n.length>1).sort((a,b)=>b.n.length-a.n.length);
+    return `<p class="small" style="font-weight:800;color:var(--navy);margin:14px 0 4px">${escapeHtml(r.cls.name)} <span style="font-weight:400">(${r.assessed} learner${r.assessed>1?'s':''} assessed)</span></p>
+    <div style="overflow-x:auto"><table class="ra-table"><tr><th>Learning Area</th><th>Area Mean</th>${[1,2,3].map(p=>`<th>${ordinal(p)}</th>`).join('')}<th>Lead</th></tr>${rows.join('')}</table></div>
+    ${allr.length?`<p class="small">⭐ <b>All-rounders:</b> ${allr.map(w=>`${escapeHtml(w.s.name)} — 1st in ${w.n.length} areas (${w.n.map(escapeHtml).join(', ')})`).join('; ')}</p>`:''}`;
+  }).join('')}
+  </div>`;
+  // ---- Top 10 learners per grade: merit list with every learning area, mean, level and change ----
+  const byClassOrder=(a,b)=>school.classes.indexOf(a.cls)-school.classes.indexOf(b.cls);
+  const top10Html=`<div class="ra-sec" style="margin-top:14px">${H('Top 10 Learners per Grade')}
+  <p class="small">Merit list for each grade: position (ties share a position), score in every learning area, mean %, level, and change in mean % since ${escapeHtml(prevName)}. Green cell = that learner's best learning area.</p>
+  ${ranked.slice().sort(byClassOrder).map(r=>{
+    const L=r.lrn.map(l=>({...l})); raRank(L,'mean','pos');
+    const top=L.filter(l=>l.pos<=10), areas=r.areas.filter(a=>a.avg!=null);
+    const sc=areas.map(a=>{ const m={}; a.L.forEach(x=>{ m[x.s.id]=x.pct; }); return m; });
+    return `<p class="small" style="font-weight:800;color:var(--navy);margin:14px 0 4px">${escapeHtml(r.cls.name)} <span style="font-weight:400">— grade mean ${r.mean.toFixed(1)}%, ${r.assessed} assessed</span></p>
+    <div style="overflow-x:auto"><table class="ra-table"><tr><th>Pos</th><th>Adm No.</th><th>Name</th>${areas.map(a=>`<th>${escapeHtml(a.name)}</th>`).join('')}<th>Mean %</th><th>Level</th><th>Change</th></tr>
+    ${top.map(l=>{ const v=sc.map(m=>m[l.s.id]), mx=Math.max(...v.filter(x=>x!=null)), p=prevL[l.s.id];
+      return `<tr class="${l.pos===1?'ra-best':''}"><td>${l.pos}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td><td style="text-align:left">${escapeHtml(l.s.name)}</td>${v.map(x=>`<td class="${x!=null&&x===mx?'ra-top':''}">${x!=null?x.toFixed(0):'—'}</td>`).join('')}<td><b>${l.mean.toFixed(1)}%</b></td><td>${raBadge(school,r.cls.id,l.lv)}</td><td>${p!=null?dv(l.mean-p):'—'}</td></tr>`; }).join('')}
+    </table></div>`;
+  }).join('')}</div>`;
+  // ---- Missing marks: learners not assessed, or missing a learning area (their mean counts it as 0) ----
+  const missRows=ranked.slice().sort(byClassOrder).flatMap(r=>[
+    ...r.noMarks.map(s=>({c:r.cls.name,s,what:'No marks at all — not included in the analysis'})),
+    ...r.lrn.filter(l=>l.miss.length).map(l=>({c:r.cls.name,s:l.s,what:'Missing: '+l.miss.map(escapeHtml).join(', ')+' (counted as 0 in mean)'}))]);
+  const missingHtml=`<div class="ra-sec" style="margin-top:14px">${H('Missing Marks')}
+  ${missRows.length?`<p class="small">Enter these marks and generate the analysis again for accurate means and positions.</p><div style="overflow-x:auto"><table class="ra-table"><tr><th>Grade</th><th>Adm No.</th><th>Name</th><th>Issue</th></tr>${missRows.map(m=>`<tr><td style="text-align:left">${escapeHtml(m.c)}</td><td>${m.s.adm?escapeHtml(m.s.adm):'—'}</td><td style="text-align:left">${escapeHtml(m.s.name)}</td><td style="text-align:left">${m.what}</td></tr>`).join('')}</table></div>`:'<p class="small">✅ Every learner has marks in every learning area they take.</p>'}</div>`;
   target.innerHTML=`
   <div class="print-only-block">
   <div class="report-header">${schoolHeaderTop(school)}${schoolContactLine(school)}<p>Results Analysis — ${term} ${year}</p><p class="small">${exName?escapeHtml(exName):'Average of all exams in the term'}</p></div>
@@ -10877,6 +10918,9 @@ function runResultsAnalysis(){
   <table class="ra-table"><tr><th>Grade</th><th>1st</th><th>2nd</th><th>3rd</th></tr>
   ${ranked.map(r=>{ const t=r.lrn.slice().sort((a,b)=>b.mean-a.mean); return `<tr><td style="text-align:left">${escapeHtml(r.cls.name)}</td>${[0,1,2].map(i=>`<td>${t[i]?escapeHtml(t[i].s.name)+' — '+t[i].mean.toFixed(1)+'%':'—'}</td>`).join('')}</tr>`; }).join('')}
   </table></div>
+  ${top10Html}
+  ${topAreaHtml}
+  ${missingHtml}
   ${extraHtml}
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:22px">${sigBox('Head of Institution: '+escapeHtml(school.hoiName||''), hoiSigImg(school))}${sigBox('Date', '<span class="sig-date">'+new Date().toLocaleDateString()+'</span>')}</div>
   <div class="flexbtns no-print">${inkPick()}<button class="gold" onclick="printSection('raArea')">🖨 Print</button></div>
