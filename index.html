@@ -1809,6 +1809,8 @@ function softRefresh(changed){
   } else if(session.role==='dos'){
     if(dosTab==='marks'){
       softRefreshMarksGrid('#dosMarksGridArea', ()=>({examId: qs('#dmExam')&&qs('#dmExam').value, areaId: qs('#dmArea')&&qs('#dmArea').value, classId: qs('#dmClass')&&qs('#dmClass').value}), loadDosMarksGrid);
+    } else if(dosTab==='marksall'){
+      try{ dmaSoftRefresh(); }catch(e){}
     } else {
       const deps = DOS_TAB_DEPS[dosTab];
       if(keys && deps && !keys.some(k=>deps.includes(k))) return;   // nothing on this screen changed
@@ -5251,7 +5253,7 @@ const DOS_MENU = [
   {group:'Overview', items:[['dashboard','🏠 Dashboard']]},
   {group:'School setup', items:[['classes','🏷 Grades'],['areas','📚 Learning Areas'],['grading','🎯 Grading System'],['students','🧑‍🎓 Learners'],['teachers','👩‍🏫 Teachers &amp; Permissions']]},
   {group:'Timetable', items:[['tt','🗓 Timetables'],['ttsetup','⚙️ Timetable Setup'],['ttrem','🔁 Remedial Timetables'],['ttwork','📊 Teacher Workload'],['extt','📝 Exam Timetable'],['duty','👮 Duty Rota']]},
-  {group:'Exams &amp; marks', items:[['exams','📝 Exams'],['qpaper','🧠 Exam Paper Generator'],['sow','📅 Scheme of Work'],['marks','✏️ Enter/Edit Marks']]},
+  {group:'Exams &amp; marks', items:[['exams','📝 Exams'],['qpaper','🧠 Exam Paper Generator'],['sow','📅 Scheme of Work'],['marks','✏️ Enter/Edit Marks'],['marksall','📋 Marks Sheet (All Areas)']]},
   {group:'Results &amp; reports', items:[['assess','🖨 Assessment Sheets'],['analysis','📈 Results Analysis'],['reports','📄 Reports'],['certs','🎓 Certificates'],['history','🗂 Exam History']]},
   {group:'Parents', items:[['assignments','📎 Assignments'],['sms','💬 SMS to Parents'],['links','🔗 Share Login Links']]},
   {group:'School &amp; account', items:[['profile','🏫 School Details'],['account','🔑 My Account'],['help','❓ Help / Manual']]}
@@ -5769,6 +5771,7 @@ function renderDOS(){
   if(dosTab==='teachers') c.innerHTML = tplTeachers(school);
   if(dosTab==='finance') c.innerHTML = tplFinanceAccounts(school);
   if(dosTab==='marks'){ c.innerHTML = tplDosMarks(school); if(school.classes.length) dosRenderExamOptions(); }
+  if(dosTab==='marksall'){ c.innerHTML = tplDosMarksAll(school); if(school.classes.length){ dmaExamOptions(); loadDosAllMarks(); } }
   if(dosTab==='assess') c.innerHTML = tplAssessPicker(school);
   if(dosTab==='analysis'){ c.innerHTML = tplResultsAnalysis(school); raFillExams(); }
   if(dosTab==='reports'){ c.innerHTML = tplReportsPicker(school); if(school.classes.length){ fillRepExams(); fillRepLearners(); } }
@@ -5813,6 +5816,7 @@ const HELP_SECTIONS = [
       <tr><td><b>Exams</b></td><td>Create an exam for a grade/term; open or close it for mark entry; approve/disapprove its results.</td></tr>
       <tr><td><b>Teachers &amp; Permissions</b></td><td>Add teacher accounts, assign grade/learning-area combinations, set their permissions.</td></tr>
       <tr><td><b>Enter/Edit Marks</b></td><td>Enter or correct marks directly, for any grade or learning area.</td></tr>
+      <tr><td><b>Marks Sheet (All Areas)</b></td><td>One sheet with every learner down the side and every learning area across the top. Pick the Grade and Exam, then type marks straight into the boxes — <b>Enter</b> moves to the next learning area, then the next learner; ↑/↓ move up and down a column. You can also paste a block of marks copied from Excel. Total, Mean %, Level and the class average per learning area update as you type, and everything saves automatically.</td></tr>
       <tr><td><b>Assessment Sheets</b></td><td>Generate/print a class assessment sheet for an exam, or a cumulative end-of-term sheet.</td></tr>
       <tr><td><b>Results Analysis</b></td><td>Deeper analysis than the dashboard: rank grades, compare learning areas, drill into an exam.</td></tr>
       <tr><td><b>Reports</b></td><td>Generate and print individual learner progress reports.</td></tr>
@@ -6901,7 +6905,7 @@ function studentRowsHTML(school){
     out += `<tr class="stu-row"><td class="stu-n">${n}</td>
     <td><input class="${mc(s.adm).trim()}" value="${escapeHtml(s.adm||'')}" placeholder="Adm no." style="min-width:80px" onchange="updStudentAdm('${s.id}', this.value, this)"></td>
     ${an?`<td><input class="${mc(s.assessNo).trim()}" value="${escapeHtml(s.assessNo||'')}" placeholder="Assess. no." style="min-width:110px" onchange="updStudentAssessNo('${s.id}', this.value, this)"></td>`:''}
-    <td class="stu-name"><div style="display:flex;gap:6px;align-items:center"><label class="stu-av ${s.photo?'':'stu-miss'}" title="Tap to add or change photo">${s.photo?`<img src="${s.photo}" alt="">`:'📷'}<input type="file" accept="image/*" style="display:none" onchange="stuPhotoPick('${s.id}',this)"></label><input value="${escapeHtml(s.name)}" style="min-width:150px;font-weight:600" onchange="updStudentName('${s.id}', this.value, this)"></div></td>
+    <td class="stu-name"><div style="display:flex;gap:6px;align-items:center"><label class="stu-av ${s.photo?'':'stu-miss'}" title="Tap to add or change photo">${s.photo?`<img src="${s.photo}" alt="">`:'📷'}<input type="file" accept="image/*" style="display:none" onchange="stuPhotoPick('${s.id}',this)"></label><input value="${escapeHtml(s.name)}" style="min-width:150px;font-weight:600" onchange="updStudentName('${s.id}', this.value, this)"></div>${cls && school.students.some(x=>x.id!==s.id && x.classId===s.classId && sameNameKey(x.name)===sameNameKey(s.name))?'<div class="small" style="color:#9a6700;margin-top:2px">👥 Same name in this grade: check the Adm No.</div>':''}</td>
     <td><select class="${mc(s.gender==='M'||s.gender==='F').trim()}" onchange="updStudentGender('${s.id}', this.value)"><option value="" ${!s.gender?'selected':''}>—</option><option value="M" ${s.gender==='M'?'selected':''}>Boy</option><option value="F" ${s.gender==='F'?'selected':''}>Girl</option></select></td>
     <td><select onchange="updStudentClass('${s.id}', this.value, this)">${cls?'':'<option value="" selected>— Unassigned —</option>'}${school.classes.map(c=>`<option value="${c.id}" ${c.id===s.classId?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></td>
     <td><input class="${mc(s.parentPhone).trim()}" value="${escapeHtml(s.parentPhone||'')}" placeholder="07…" style="min-width:110px" inputmode="tel" onchange="updStudentPhone('${s.id}', this.value, this)"></td>
@@ -7193,6 +7197,7 @@ function addStudent(){
     return;
   }
   if(assessNo && school.students.some(s=>s.assessNo===assessNo)){ toast('Assessment number already exists','err'); return; }
+  if(sameNameIn(school, classId, name, adm0) && !confirmSameNames([name], (school.classes.find(c=>c.id===classId)||{}).name)) return;
   let adm = adm0;
   if(!adm && autoAdmChecked('#stuAutoAdm')) adm = makeAdmAllocator(school)();
   const _rid = takeRetainedId(school, adm); school.students.push({id:_rid||uid('stu_'), adm, assessNo, name: name.replace(/\s+/g,' '), classId, gender, parentPhone, parentName, parentRel, parentId, parentPhone2, photo: (typeof stuNewPhotoData==='string'?stuNewPhotoData:''), ...(stuNewPhotoData&&stuNewPhotoOrig?{photoOrig:stuNewPhotoOrig, photoBg:stuNewPhotoBgV}:{}), parentPin: genParentPin()}); stuNewPhotoData=''; stuNewPhotoOrig=''; stuNewPhotoBgV=''; stuFilterGrade = classId; stuSearch = ''; stuFilterGender = ''; stuMissing = ''; saveDB(DB); renderDOS(); toast(name+' added');
@@ -7289,10 +7294,24 @@ function parseLearnerLine(line, opt){
   if(!/\p{L}/u.test(r.name)) r.bad = true;
   return r;
 }
+// Learners in one class may share a name, so a shared name never blocks adding. We only ASK when a name is already
+// in the class and no two different admission numbers tell them apart (it may be the same list pasted twice).
+function sameNameKey(n){ return String(n||'').toLowerCase().replace(/\s+/g,' ').trim(); }
+function sameNameIn(school, classId, name, adm){
+  return school.students.find(s=>s.classId===classId && sameNameKey(s.name)===sameNameKey(name) && (!adm || !s.adm));
+}
+function confirmSameNames(names, grade){
+  const many = names.length>1;
+  return confirm(`${many?names.length+' names are':'This name is'} already in ${grade}:\n\n${names.slice(0,10).join('\n')}${names.length>10?'\n…':''}\n\nOK = add ${many?'them as different learners':'as a different learner'} (same name)\nCancel = do not add ${many?'these names':'this name'} again`);
+}
+function bulkSameNames(school, classId, text, opt){
+  return String(text||'').split(/\r?\n/).map(l=>parseLearnerLine(l, opt)).filter(r=>r && !r.bad && !(r.adm && school.students.some(s=>s.adm===r.adm)) && sameNameIn(school, classId, r.name, r.adm)).map(r=>r.name);
+}
 // Adds the pasted lines to one grade and reports exactly what happened to every line.
 function bulkAddLines(school, classId, text, opt){
   const res = {added:0, moved:0, skipped:[]};
   const nextAdm = opt.autoAdm ? makeAdmAllocator(school) : null;
+  const already = school.students.filter(x=>x.classId===classId);   // who was there before this paste
   const key = n=>String(n||'').toLowerCase().replace(/\s+/g,' ').trim();
   String(text||'').split(/\r?\n/).forEach(line=>{
     const r = parseLearnerLine(line, opt); if(!r) return;
@@ -7304,11 +7323,10 @@ function bulkAddLines(school, classId, text, opt){
       if(!hc && key(holder.name)===key(r.name)){ holder.classId = classId; res.moved++; return; }
       return skip(`admission number ${r.adm} already belongs to ${holder.name} (${hc?hc.name:'no grade'})`);
     }
-    const twin = school.students.find(s=>key(s.name)===key(r.name) && (s.classId===classId || !school.classes.some(c=>c.id===s.classId)) && (!r.adm || !s.adm));
-    if(twin){
-      if(twin.classId!==classId){ twin.classId = classId; res.moved++; return; }
-      return skip(`${r.name} is already in this grade`);
-    }
+    // A learner left without a grade (their grade was deleted) is put back rather than created again.
+    const loose = school.students.find(x=>key(x.name)===key(r.name) && !school.classes.some(c=>c.id===x.classId) && (!r.adm || !x.adm));
+    if(loose){ loose.classId = classId; res.moved++; return; }
+    if(opt.skipSame && already.some(x=>key(x.name)===key(r.name) && (!r.adm || !x.adm))) return skip(`${r.name} is already in this grade (you chose not to add again)`);
     let adm = r.adm; if(!adm && nextAdm) adm = nextAdm();
     let assessNo = r.assessNo; if(assessNo && school.students.some(s=>s.assessNo===assessNo)) assessNo = '';
     const rid = takeRetainedId(school, adm);
@@ -7333,7 +7351,10 @@ function bulkAddStudents(){
   // The grade may have been deleted (here or on another device) after this screen was drawn.
   if(!cls){ toast(school.classes.length?'Choose the grade again, then press Add':'Add a grade first, in Grades','err'); if(school.classes.length) renderDOS(); return; }
   if(!box.value.trim()){ toast('Paste or type the learners first','err'); return; }
-  const res = bulkAddLines(school, cls.id, box.value, {autoAdm:autoAdmChecked('#bulkAutoAdm'), assess:!!(qs('#bulkHasAssess')&&qs('#bulkHasAssess').checked), parent:!!(qs('#bulkHasParent')&&qs('#bulkHasParent').checked)});
+  const opt = {autoAdm:autoAdmChecked('#bulkAutoAdm'), assess:!!(qs('#bulkHasAssess')&&qs('#bulkHasAssess').checked), parent:!!(qs('#bulkHasParent')&&qs('#bulkHasParent').checked)};
+  const same = bulkSameNames(school, cls.id, box.value, opt);
+  if(same.length) opt.skipSame = !confirmSameNames(same, cls.name);
+  const res = bulkAddLines(school, cls.id, box.value, opt);
   const summary = bulkSummary(res, cls.name);
   stuBulkResult = {code:school.code, summary, added:res.added, moved:res.moved, skipped:res.skipped};
   // Show the grade just filled, with no search or filter hiding the new learners.
@@ -9389,6 +9410,143 @@ function loadDosMarksGrid(){
   </table>`;
 }
 
+/* --- DOS: Marks Sheet — every learner x every learning area on one sheet (type marks straight in) --- */
+let DMA_LAST = {};
+function tplDosMarksAll(school){
+  if(!school.classes.length) return `<div class="card"><h2>📋 Marks Sheet</h2><p class="small">Add a grade first.</p></div>`;
+  const cur = school.classes.some(c=>c.id===DMA_LAST.classId) ? DMA_LAST.classId : school.classes[0].id;
+  return `<style>.dma-wrap{overflow:auto;max-height:72vh;border:1px solid var(--border);border-radius:10px}.dma-wrap table{margin:0;width:max-content;min-width:100%}.dma-wrap th{position:sticky;top:0;z-index:2;background:#eef2f8}.dma-wrap td.dma-n,.dma-wrap th.dma-n{position:sticky;left:0;z-index:3;background:#fff;min-width:150px;box-shadow:1px 0 0 var(--border)}.dma-wrap th.dma-n{background:#eef2f8;z-index:4}.dma-wrap input.dmaIn{width:64px;padding:5px 4px;text-align:center}.dma-wrap input.dma-empty{background:#fff8e1}.dma-wrap tfoot td{position:sticky;bottom:0;background:#eef2f8;font-weight:700}.dma-ph{display:none}@media print{.dma-wrap{max-height:none!important;overflow:visible!important;border:0}.dma-ph{display:block}.dma-wrap th,.dma-wrap td{position:static!important}}</style>
+  <div class="card"><h2>📋 Marks Sheet — All Learning Areas <span class="small">(every learner × every learning area on one sheet)</span></h2>
+  <div class="row">
+    <div><label>Grade</label><select id="dmaClass" onchange="dmaExamOptions();loadDosAllMarks()">${school.classes.map(c=>`<option value="${c.id}" ${c.id===cur?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></div>
+    <div><label>Exam</label><select id="dmaExam" onchange="loadDosAllMarks()"></select></div>
+    ${marksSortHTML('loadDosAllMarks','#dosAllMarksArea')}
+  </div>
+  <div id="dosAllMarksArea"></div></div>`;
+}
+function dmaExamOptions(){
+  const school = currentSchool(), cs = qs('#dmaClass'), es = qs('#dmaExam'); if(!cs || !es) return;
+  const exams = school.exams.filter(e=>e.classId===cs.value);
+  es.innerHTML = exams.map(e=>`<option value="${e.id}">${escapeHtml(e.name)} (${e.term} ${e.year})</option>`).join('') || '<option value="">No exams for this grade</option>';
+  if(exams.length) es.value = exams.some(e=>e.id===DMA_LAST.examId) ? DMA_LAST.examId : exams[exams.length-1].id;
+}
+function dmaSig(school, classId, exam){
+  const L = marksLearners(school, classId), A = areasForClass(school, classId);
+  return [classId, exam.id, entryMode(), L.map(s=>s.id+(A.map(a=>takesArea(school,s.id,a.id)?1:0).join(''))).join(','), A.map(a=>a.id+(examParts(exam,a.id).length?'p':'')+(exam.maxMarksByArea[a.id]??100)).join(',')].join('|');
+}
+function dmaStats(school, exam, areas, sid){
+  const mk = (school.marks[exam.id]||{})[sid]||{}; let tot=0, n=0, taken=0, ps=0;
+  areas.forEach(a=>{
+    if(!takesArea(school,sid,a.id)) return; taken++;
+    const v = mk[a.id]; if(v==null || v==='') return;
+    tot += Number(v); n++; ps += pctOf(Number(v), exam.maxMarksByArea[a.id]??100);
+  });
+  return {tot:Math.round(tot*10)/10, n, taken, mean: n ? ps/n : null};
+}
+function dmaRefreshRow(sid){
+  const host = qs('#dosAllMarksArea'); if(!host) return;
+  const tr = host.querySelector('tr[data-sid="'+sid+'"]'); if(!tr) return;
+  const school = currentSchool(), classId = qs('#dmaClass').value, exam = school.exams.find(e=>e.id===qs('#dmaExam').value); if(!exam) return;
+  const st = dmaStats(school, exam, areasForClass(school,classId), sid), set = (c,h)=>{ const t=tr.querySelector('.'+c); if(t) t.innerHTML=h; };
+  set('dmaTot', st.n ? st.tot : '-'); set('dmaMean', st.mean!=null ? st.mean.toFixed(1)+'%' : '-');
+  set('dmaLvl', st.mean!=null ? levelBadge(school,st.mean,classId) : '-'); set('dmaDone', st.n+'/'+st.taken);
+}
+function dmaRefreshCols(){
+  const host = qs('#dosAllMarksArea'); if(!host) return;
+  const school = currentSchool(), classId = qs('#dmaClass').value, exam = school.exams.find(e=>e.id===qs('#dmaExam').value); if(!exam) return;
+  const learners = marksLearners(school, classId), mkAll = school.marks[exam.id]||{}; let got=0, all=0;
+  areasForClass(school,classId).forEach(a=>{
+    const max = exam.maxMarksByArea[a.id]??100; let n=0, t=0, ps=0;
+    learners.forEach(s=>{ if(!takesArea(school,s.id,a.id)) return; t++; const v=(mkAll[s.id]||{})[a.id]; if(v!=null && v!==''){ n++; ps+=pctOf(Number(v),max); } });
+    got+=n; all+=t;
+    const h = host.querySelector('[data-h="'+a.id+'"]'), m = host.querySelector('[data-m="'+a.id+'"]');
+    if(h) h.textContent = n+'/'+t; if(m) m.textContent = n ? (ps/n).toFixed(1)+'%' : '-';
+  });
+  const p = qs('#dmaProg'); if(p) p.innerHTML = `Entered <b>${got}</b> of <b>${all}</b> marks${all?` (${Math.round(got/all*100)}%)`:''} — empty boxes are shaded yellow.`;
+}
+function dmaPaint(inp){ inp.classList.toggle('dma-empty', String(inp.value).trim()===''); }
+function loadDosAllMarks(){
+  const host = qs('#dosAllMarksArea'); if(!host) return;
+  const school = currentSchool(), classId = qs('#dmaClass').value, examId = qs('#dmaExam').value;
+  const exam = school.exams.find(e=>e.id===examId);
+  if(!exam){ host.innerHTML = '<p class="small">No exam for this grade yet — create one in the Exams tab first.</p>'; return; }
+  DMA_LAST = {classId, examId};
+  const areas = areasForClass(school, classId), learners = marksLearners(school, classId), cls = school.classes.find(c=>c.id===classId);
+  if(!areas.length){ host.innerHTML = '<p class="small">No learning areas are assigned to this grade yet — tick them in the Learning Areas tab.</p>'; return; }
+  school.marks[examId] = school.marks[examId] || {};
+  const an = hasAssessNo(learners), pts = entryMode()==='points', closed = isExamClosed(exam);
+  const head = areas.map((a,i)=>{ const mx = exam.maxMarksByArea[a.id]??100, p = examParts(exam,a.id).length;
+    return `<th title="${escapeHtml(a.name)}">${escapeHtml(a.name)}<div class="small">${pts?'points':'/ '+mx}${p?' · papers':''}</div><div class="small" data-h="${a.id}"></div></th>`; }).join('');
+  const rows = learners.map(s=>{
+    const mk = school.marks[examId][s.id]||{};
+    const cells = areas.map((a,i)=>{
+      const mx = exam.maxMarksByArea[a.id]??100, v = mk[a.id];
+      if(!takesArea(school,s.id,a.id)) return `<td style="background:#f1f3f6;text-align:center" class="small" title="Not taking this learning area">N/A</td>`;
+      if(examParts(exam,a.id).length) return `<td class="dmaRo small" style="text-align:center" data-sid="${s.id}" data-area="${a.id}" title="This area is marked in papers — enter them under Enter/Edit Marks">${v!=null?v:'-'} 📄</td>`;
+      return `<td><input ${markInputAttrs(school,classId,mx)} value="${markInputVal(school,classId,v,mx)}" data-sid="${s.id}" data-area="${a.id}" data-ix="${i}" class="markInput dmaIn ${v==null||v===''?'dma-empty':''}" onchange="dmaSave('${examId}','${a.id}',this)"></td>`;
+    }).join('');
+    return `<tr data-sid="${s.id}"><td class="small">${s.adm?escapeHtml(s.adm):'—'}</td>${an?`<td class="small">${s.assessNo?escapeHtml(s.assessNo):'—'}</td>`:''}<td class="dma-n">${escapeHtml(s.name)}</td>${cells}<td class="dmaTot"></td><td class="dmaMean"></td><td class="dmaLvl"></td><td class="dmaDone small"></td></tr>`;
+  }).join('') || `<tr><td colspan="${areas.length+6}" class="small">No learners in this grade.</td></tr>`;
+  host.dataset.sig = dmaSig(school, classId, exam);
+  host.innerHTML = `
+  <div class="no-print" style="margin:6px 0 10px;padding:8px 10px;border:1px solid var(--border);border-radius:9px">
+    <span class="small" style="margin-right:8px">Enter marks using:</span>
+    <label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-weight:normal"><input type="radio" name="dmaMode" ${pts?'':'checked'} onchange="setEntryMode('marks','loadDosAllMarks')" style="width:auto"> Marks scored (out of each area's max)</label>
+    <label style="display:inline-flex;align-items:center;gap:4px;font-weight:normal"><input type="radio" name="dmaMode" ${pts?'checked':''} onchange="setEntryMode('points','loadDosAllMarks')" style="width:auto"> Points scored</label>
+    <div class="small" style="margin-top:6px"><span id="dmaProg"></span> <b>Enter</b> = next learning area, then next learner · <b>↑ ↓</b> = same area, other learner · you can paste a block copied from Excel. Everything saves as you go${closed?' · 🔒 entry is closed for teachers, but your changes save directly':''}.</div>
+  </div>
+  <div class="print-only-block"><p class="dma-ph"><b>${escapeHtml(school.name)}</b> — ${escapeHtml(exam.name)} ${exam.term} ${exam.year} — ${cls?escapeHtml(cls.name):''} — Marks Sheet</p>
+  <div class="dma-wrap"><table><thead><tr><th>Adm No.</th>${an?'<th>Assess. No.</th>':''}<th class="dma-n">Name</th>${head}<th>Total</th><th>Mean %</th><th>Level</th><th>Done</th></tr></thead>
+  <tbody>${rows}</tbody>
+  <tfoot><tr><td colspan="${2+(an?1:0)}" style="text-align:right">Class mean %</td>${areas.map(a=>`<td data-m="${a.id}" style="text-align:center"></td>`).join('')}<td colspan="4"></td></tr></tfoot></table></div></div>
+  <div class="flexbtns no-print">${inkPick()}<button class="gold" onclick="printPlain()">🖨 Print This Sheet</button></div>`;
+  learners.forEach(s=>dmaRefreshRow(s.id)); dmaRefreshCols();
+}
+function dmaSave(examId, areaId, input){
+  saveMark(examId, areaId, input);             // same checks, grading, approval reset and cloud sync as the single-area sheet
+  const school = currentSchool(), exam = school.exams.find(e=>e.id===examId); if(!exam) return;
+  const sid = input.dataset.sid, v = ((school.marks[examId]||{})[sid]||{})[areaId];
+  if(String(input.value).trim()!=='' && v==null) input.value = '';      // refused (e.g. not taking this area)
+  dmaPaint(input); dmaRefreshRow(sid); dmaRefreshCols();
+}
+function dmaSoftRefresh(){
+  const host = qs('#dosAllMarksArea'); if(!host || !host.innerHTML.trim() || !qs('#dmaExam')) return;
+  const school = currentSchool(), classId = qs('#dmaClass').value, examId = qs('#dmaExam').value;
+  const exam = school.exams.find(e=>e.id===examId); if(!exam) return;
+  if(host.dataset.sig !== dmaSig(school, classId, exam)){ if(!host.contains(document.activeElement)) loadDosAllMarks(); return; }
+  const mk = school.marks[examId] || {};
+  host.querySelectorAll('.dmaIn').forEach(inp=>{
+    if(document.activeElement===inp) return;
+    const mx = exam.maxMarksByArea[inp.dataset.area]??100, nv = String(markInputVal(school, classId, (mk[inp.dataset.sid]||{})[inp.dataset.area], mx));
+    if(inp.value!==nv){ inp.value = nv; dmaPaint(inp); }
+  });
+  host.querySelectorAll('.dmaRo').forEach(td=>{ const v = (mk[td.dataset.sid]||{})[td.dataset.area]; td.textContent = (v!=null?v:'-')+' 📄'; });
+  host.querySelectorAll('tr[data-sid]').forEach(tr=>dmaRefreshRow(tr.dataset.sid)); dmaRefreshCols();
+}
+// Up/Down arrows move within the same learning area (column); Enter (handled globally) moves along the row.
+document.addEventListener('keydown', ev=>{
+  const el = ev.target; if(!el || !el.classList || !el.classList.contains('dmaIn')) return;
+  if(ev.key!=='ArrowDown' && ev.key!=='ArrowUp') return;
+  const down = ev.key==='ArrowDown'; let tr = el.closest('tr');
+  while((tr = down ? tr.nextElementSibling : tr.previousElementSibling)){
+    const t = tr.querySelector('.dmaIn[data-ix="'+el.dataset.ix+'"]');
+    if(t){ ev.preventDefault(); el.blur(); t.focus(); try{ t.select(); }catch(e){} return; }
+  }
+  ev.preventDefault();
+}, true);
+// Paste a block of marks copied from Excel/Sheets: rows = learners (same order as shown), columns = learning areas.
+document.addEventListener('paste', ev=>{
+  const el = ev.target; if(!el || !el.classList || !el.classList.contains('dmaIn')) return;
+  const txt = ((ev.clipboardData||window.clipboardData).getData('text')||'').replace(/\r/g,'').replace(/\n+$/,'');
+  if(!/[\t\n]/.test(txt)) return;
+  ev.preventDefault();
+  const rows = Array.from(el.closest('tbody').querySelectorAll('tr[data-sid]')), r0 = rows.indexOf(el.closest('tr')), c0 = Number(el.dataset.ix); let n = 0;
+  txt.split('\n').forEach((line,i)=>{ const tr = rows[r0+i]; if(!tr) return;
+    line.split('\t').forEach((v,j)=>{ v = v.trim().replace(/%$/,''); if(v==='' || isNaN(v)) return;
+      const inp = tr.querySelector('.dmaIn[data-ix="'+(c0+j)+'"]'); if(!inp) return; inp.value = v; inp.dispatchEvent(new Event('change',{bubbles:true})); n++; }); });
+  toast('Pasted '+n+' mark(s)');
+});
+
 /* ============================= TEACHER VIEW ============================= */
 /* --- Teacher access scope ---------------------------------------------------------
    A teacher only ever gets: (1) the class + learning-area combinations the DOS has
@@ -9997,8 +10155,9 @@ function saveMark(examId,areaId,input){
   saveDB(DB);
   pushMarkToCloud(school.code, examId, sid, areaId, val);
   const pct = pctOf(val,max);
-  document.querySelector('.pctCell-'+sid).textContent = pct.toFixed(1)+'%';
-  document.querySelector('.lvlCell-'+sid).innerHTML = levelBadge(school,pct,exam.classId);
+  const _pc = document.querySelector('.pctCell-'+sid), _lc = document.querySelector('.lvlCell-'+sid);
+  if(_pc) _pc.textContent = pct.toFixed(1)+'%';
+  if(_lc) _lc.innerHTML = levelBadge(school,pct,exam.classId);
 }
 // Approval Status: only exams in this teacher's assigned classes that are closed (or were
 // disapproved and reopened) or that hold one of THIS teacher's edit requests, and only this
@@ -11319,6 +11478,7 @@ function finAddLearner(){
   let adm = v('#finStuAdm'); const name = v('#finStuName'), classId = qs('#finStuClass')?qs('#finStuClass').value:'';
   if(!name||!classId){ toast('Enter at least the learner name and grade','err'); return; }
   if(adm && school.students.some(s=>s.adm===adm)){ toast('Admission number already exists','err'); return; }
+  if(sameNameIn(school, classId, name, adm) && !confirmSameNames([name], (school.classes.find(c=>c.id===classId)||{}).name)) return;
   if(!adm && autoAdmChecked('#finAutoAdm')) adm = makeAdmAllocator(school)();
   const rid = takeRetainedId(school, adm);
   school.students.push({id:rid||uid('stu_'), adm, assessNo:'', name, classId, gender:normGender(qs('#finStuGender')?qs('#finStuGender').value:''),
@@ -11331,7 +11491,10 @@ function finBulkAddLearners(){
   const cls = school.classes.find(c=>c.id===(qs('#finStuClass')?qs('#finStuClass').value:''));
   if(!cls){ toast('Choose a grade first','err'); return; }
   if(!box || !box.value.trim()){ toast('Paste or type the learners first','err'); return; }
-  const res = bulkAddLines(school, cls.id, box.value, {autoAdm:autoAdmChecked('#finBulkAutoAdm')});
+  const opt = {autoAdm:autoAdmChecked('#finBulkAutoAdm')};
+  const same = bulkSameNames(school, cls.id, box.value, opt);
+  if(same.length) opt.skipSame = !confirmSameNames(same, cls.name);
+  const res = bulkAddLines(school, cls.id, box.value, opt);
   finState.classId = cls.id; if(res.added || res.moved) saveDB(DB);
   box.blur(); renderFinance();
   const after = qs('#finBulkStu'); if(after) after.value = res.skipped.map(x=>x.line).join('\n');
