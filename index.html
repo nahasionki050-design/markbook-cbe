@@ -5816,7 +5816,7 @@ const HELP_SECTIONS = [
       <tr><td><b>Exams</b></td><td>Create an exam for a grade/term; open or close it for mark entry; approve/disapprove its results.</td></tr>
       <tr><td><b>Teachers &amp; Permissions</b></td><td>Add teacher accounts, assign grade/learning-area combinations, set their permissions.</td></tr>
       <tr><td><b>Enter/Edit Marks</b></td><td>Enter or correct marks directly, for any grade or learning area.</td></tr>
-      <tr><td><b>Marks Sheet (All Areas)</b></td><td>One sheet with every learner down the side and every learning area across the top. Pick the Grade and Exam, then type marks straight into the boxes — <b>Enter</b> moves to the next learning area, then the next learner; ↑/↓ move up and down a column. You can also paste a block of marks copied from Excel. Total, Mean %, Level and the class average per learning area update as you type, and everything saves automatically.</td></tr>
+      <tr><td><b>Marks Sheet (All Areas)</b></td><td>One sheet with every learner down the side and every learning area across the top. Pick the Grade and Exam, then type marks straight into the boxes — <b>Enter</b> moves to the next learning area, then the next learner; ↑/↓ move up and down a column. You can also paste a block of marks copied from Excel. Total (or Total Points when entering points), Mean %, Level, Position and the class average per learning area update as you type; Download CSV exports the sheet to Excel, and everything saves automatically.</td></tr>
       <tr><td><b>Assessment Sheets</b></td><td>Generate/print a class assessment sheet for an exam, or a cumulative end-of-term sheet.</td></tr>
       <tr><td><b>Results Analysis</b></td><td>Deeper analysis than the dashboard: rank grades, compare learning areas, drill into an exam.</td></tr>
       <tr><td><b>Reports</b></td><td>Generate and print individual learner progress reports.</td></tr>
@@ -9435,20 +9435,21 @@ function dmaSig(school, classId, exam){
   return [classId, exam.id, entryMode(), L.map(s=>s.id+(A.map(a=>takesArea(school,s.id,a.id)?1:0).join(''))).join(','), A.map(a=>a.id+(examParts(exam,a.id).length?'p':'')+(exam.maxMarksByArea[a.id]??100)).join(',')].join('|');
 }
 function dmaStats(school, exam, areas, sid){
-  const mk = (school.marks[exam.id]||{})[sid]||{}; let tot=0, n=0, taken=0, ps=0;
+  const mk = (school.marks[exam.id]||{})[sid]||{}; let tot=0, n=0, taken=0, ps=0, pts=0;
   areas.forEach(a=>{
     if(!takesArea(school,sid,a.id)) return; taken++;
     const v = mk[a.id]; if(v==null || v==='') return;
-    tot += Number(v); n++; ps += pctOf(Number(v), exam.maxMarksByArea[a.id]??100);
+    const pc = pctOf(Number(v), exam.maxMarksByArea[a.id]??100), g = gradeFor(school, pc, exam.classId);
+    tot += Number(v); n++; ps += pc; pts += Number(g && g.points)||0;
   });
-  return {tot:Math.round(tot*10)/10, n, taken, mean: n ? ps/n : null};
+  return {tot:Math.round(tot*10)/10, n, taken, mean: n ? ps/n : null, pts, meanPts: n ? pts/n : null};
 }
 function dmaRefreshRow(sid){
   const host = qs('#dosAllMarksArea'); if(!host) return;
   const tr = host.querySelector('tr[data-sid="'+sid+'"]'); if(!tr) return;
   const school = currentSchool(), classId = qs('#dmaClass').value, exam = school.exams.find(e=>e.id===qs('#dmaExam').value); if(!exam) return;
   const st = dmaStats(school, exam, areasForClass(school,classId), sid), set = (c,h)=>{ const t=tr.querySelector('.'+c); if(t) t.innerHTML=h; };
-  set('dmaTot', st.n ? st.tot : '-'); set('dmaMean', st.mean!=null ? st.mean.toFixed(1)+'%' : '-');
+  set('dmaTot', st.n ? (entryMode()==='points' ? st.pts : st.tot) : '-'); set('dmaMpts', st.n ? st.meanPts.toFixed(1) : '-'); set('dmaMean', st.mean!=null ? st.mean.toFixed(1)+'%' : '-');
   set('dmaLvl', st.mean!=null ? levelBadge(school,st.mean,classId) : '-'); set('dmaDone', st.n+'/'+st.taken);
 }
 function dmaRefreshCols(){
@@ -9462,6 +9463,11 @@ function dmaRefreshCols(){
     const h = host.querySelector('[data-h="'+a.id+'"]'), m = host.querySelector('[data-m="'+a.id+'"]');
     if(h) h.textContent = n+'/'+t; if(m) m.textContent = n ? (ps/n).toFixed(1)+'%' : '-';
   });
+  const optMode = learners.some(s=>areasForClass(school,classId).some(a=>!takesArea(school,s.id,a.id))), byPts = entryMode()==='points', A = areasForClass(school,classId);
+  const rk = learners.map(s=>{ const st = dmaStats(school,exam,A,s.id); return {sid:s.id, n:st.n, k: byPts ? (optMode ? st.meanPts : st.pts) : (optMode ? st.mean : st.tot)}; }).filter(r=>r.n).sort((a,b)=>b.k-a.k);
+  rk.forEach((r,i)=>{ r.pos = (i>0 && rk[i-1].k===r.k) ? rk[i-1].pos : i+1; });
+  host.querySelectorAll('.dmaPos').forEach(td=>{ td.textContent = ''; });
+  rk.forEach(r=>{ const td = host.querySelector('tr[data-sid="'+r.sid+'"] .dmaPos'); if(td) td.textContent = r.pos; });
   const p = qs('#dmaProg'); if(p) p.innerHTML = `Entered <b>${got}</b> of <b>${all}</b> marks${all?` (${Math.round(got/all*100)}%)`:''} — empty boxes are shaded yellow.`;
 }
 function dmaPaint(inp){ inp.classList.toggle('dma-empty', String(inp.value).trim()===''); }
@@ -9485,7 +9491,7 @@ function loadDosAllMarks(){
       if(examParts(exam,a.id).length) return `<td class="dmaRo small" style="text-align:center" data-sid="${s.id}" data-area="${a.id}" title="This area is marked in papers — enter them under Enter/Edit Marks">${v!=null?v:'-'} 📄</td>`;
       return `<td><input ${markInputAttrs(school,classId,mx)} value="${markInputVal(school,classId,v,mx)}" data-sid="${s.id}" data-area="${a.id}" data-ix="${i}" class="markInput dmaIn ${v==null||v===''?'dma-empty':''}" onchange="dmaSave('${examId}','${a.id}',this)"></td>`;
     }).join('');
-    return `<tr data-sid="${s.id}"><td class="small">${s.adm?escapeHtml(s.adm):'—'}</td>${an?`<td class="small">${s.assessNo?escapeHtml(s.assessNo):'—'}</td>`:''}<td class="dma-n">${escapeHtml(s.name)}</td>${cells}<td class="dmaTot"></td><td class="dmaMean"></td><td class="dmaLvl"></td><td class="dmaDone small"></td></tr>`;
+    return `<tr data-sid="${s.id}"><td class="small">${s.adm?escapeHtml(s.adm):'—'}</td>${an?`<td class="small">${s.assessNo?escapeHtml(s.assessNo):'—'}</td>`:''}<td class="dma-n">${escapeHtml(s.name)}</td>${cells}<td class="dmaTot"></td>${pts?'<td class="dmaMpts"></td>':''}<td class="dmaMean"></td><td class="dmaLvl"></td><td class="dmaPos"><b></b></td><td class="dmaDone small"></td></tr>`;
   }).join('') || `<tr><td colspan="${areas.length+6}" class="small">No learners in this grade.</td></tr>`;
   host.dataset.sig = dmaSig(school, classId, exam);
   host.innerHTML = `
@@ -9496,11 +9502,21 @@ function loadDosAllMarks(){
     <div class="small" style="margin-top:6px"><span id="dmaProg"></span> <b>Enter</b> = next learning area, then next learner · <b>↑ ↓</b> = same area, other learner · you can paste a block copied from Excel. Everything saves as you go${closed?' · 🔒 entry is closed for teachers, but your changes save directly':''}.</div>
   </div>
   <div class="print-only-block"><p class="dma-ph"><b>${escapeHtml(school.name)}</b> — ${escapeHtml(exam.name)} ${exam.term} ${exam.year} — ${cls?escapeHtml(cls.name):''} — Marks Sheet</p>
-  <div class="dma-wrap"><table><thead><tr><th>Adm No.</th>${an?'<th>Assess. No.</th>':''}<th class="dma-n">Name</th>${head}<th>Total</th><th>Mean %</th><th>Level</th><th>Done</th></tr></thead>
+  <div class="dma-wrap"><table><thead><tr><th>Adm No.</th>${an?'<th>Assess. No.</th>':''}<th class="dma-n">Name</th>${head}${pts?'<th>Total Pts</th><th>Mean Pts</th>':'<th>Total</th>'}<th>Mean %</th><th>Level</th><th>Pos.</th><th>Done</th></tr></thead>
   <tbody>${rows}</tbody>
-  <tfoot><tr><td colspan="${2+(an?1:0)}" style="text-align:right">Class mean %</td>${areas.map(a=>`<td data-m="${a.id}" style="text-align:center"></td>`).join('')}<td colspan="4"></td></tr></tfoot></table></div></div>
-  <div class="flexbtns no-print">${inkPick()}<button class="gold" onclick="printPlain()">🖨 Print This Sheet</button></div>`;
+  <tfoot><tr><td colspan="${2+(an?1:0)}" style="text-align:right">Class mean %</td>${areas.map(a=>`<td data-m="${a.id}" style="text-align:center"></td>`).join('')}<td colspan="${pts?6:5}"></td></tr></tfoot></table></div></div>
+  <div class="flexbtns no-print">${inkPick()}<button class="gold" onclick="printPlain()">🖨 Print This Sheet</button><button class="ghost" onclick="dmaCsv()">⬇ Download CSV (Excel)</button></div>`;
   learners.forEach(s=>dmaRefreshRow(s.id)); dmaRefreshCols();
+}
+function dmaCsv(){
+  const school = currentSchool(), classId = qs('#dmaClass').value, exam = school.exams.find(e=>e.id===qs('#dmaExam').value); if(!exam) return;
+  const A = areasForClass(school,classId), q = v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"', mk = school.marks[exam.id]||{};
+  const lines = [['Adm No','Name',...A.map(a=>a.name+' (/'+(exam.maxMarksByArea[a.id]??100)+')'),'Total','Total Points','Mean %','Position'].map(q).join(',')];
+  const pos = {}; document.querySelectorAll('#dosAllMarksArea tr[data-sid]').forEach(tr=>{ pos[tr.dataset.sid] = tr.querySelector('.dmaPos').textContent; });
+  marksLearners(school,classId).forEach(s=>{ const st = dmaStats(school,exam,A,s.id);
+    lines.push([s.adm||'',s.name,...A.map(a=>takesArea(school,s.id,a.id)?(((mk[s.id]||{})[a.id])??''):'N/A'),st.n?st.tot:'',st.n?st.pts:'',st.mean!=null?st.mean.toFixed(1):'',pos[s.id]||''].map(q).join(',')); });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv'}));
+  a.download = (exam.name+'_marks_sheet').replace(/[^\w-]+/g,'_')+'.csv'; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
 }
 function dmaSave(examId, areaId, input){
   saveMark(examId, areaId, input);             // same checks, grading, approval reset and cloud sync as the single-area sheet
