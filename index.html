@@ -7094,6 +7094,11 @@ Amina Hassan"></textarea>
   ${autoAdmBoxHTML('ocrAutoAdm','<b>Assign admission numbers automatically</b> to the learners added from the photo (untick to leave them blank).')}
   <p class="small" id="ocrMsg"></p><div id="ocrReview"></div></details>
 
+  <details class="stu-box"><summary>🗑 Delete all learners in a grade</summary>
+  <p class="small">Removes every learner in the grade you choose. The grade itself stays, and Finance keeps their fee records. To delete just one learner, press <b>✕</b> on their row in the list below.</p>
+  <div class="row"><div><label>Grade to empty</label><select id="delGradeSel">${delGradeOptions(school)}</select></div>
+  <div style="align-self:flex-end"><button class="danger" onclick="delGradeLearners()">Delete all learners in this grade</button></div></div></details>
+
   <details class="stu-box"><summary>⚙️ Settings &amp; Parent PINs</summary>
   <label class="small" style="display:flex;gap:6px;align-items:center;margin:8px 0"><input type="checkbox" style="width:auto;margin:0" ${pd?'checked':''} onchange="setParentDetails(this.checked)"> <b>Record parent / guardian details</b> (name, relationship, ID number, second phone), all optional. Untick to hide them; nothing is deleted.</label>
   <label class="small" style="display:flex;gap:6px;align-items:center;margin:8px 0"><input type="checkbox" style="width:auto;margin:0" ${school.photoOnReport!==false?'checked':''} onchange="setPhotoOnReport(this.checked)"> <b>Print learner photos on report forms</b> (learners without a photo simply show no picture).</label>
@@ -7654,6 +7659,34 @@ function slipUndo(){
   saveDB(DB); toast('Marks restored'); SLIP_UNDO = null;
   const el = qs('#slipUndo'); if(el) el.innerHTML=''; qs('#slipMsg').textContent='';
   try{ if(qs('#dosMarksGridArea') && qs('#dosMarksGridArea').innerHTML.trim()) loadDosMarksGrid(); }catch(e){}
+}
+function delGradeOptions(school){
+  const n = id=>school.students.filter(s=>s.classId===id).length;
+  const loose = school.students.filter(s=>!school.classes.some(c=>c.id===s.classId)).length;
+  return '<option value="">— Choose a grade —</option>'
+    + school.classes.map(c=>`<option value="${c.id}">${escapeHtml(c.name)} (${n(c.id)} learners)</option>`).join('')
+    + (loose?`<option value="__none">Learners with no grade (${loose})</option>`:'');
+}
+// Deletes every learner in one grade. Nothing is pre-selected, so a grade is always chosen on purpose.
+async function delGradeLearners(){
+  const school = currentSchool(), v = (qs('#delGradeSel')||{}).value;
+  if(!v){ toast('Choose the grade first','err'); return; }
+  const cls = school.classes.find(c=>c.id===v);
+  if(!cls && v!=='__none') return;
+  const inIt = s=> v==='__none' ? !school.classes.some(c=>c.id===s.classId) : s.classId===v;
+  const label = cls ? cls.name : 'no grade';
+  const count = school.students.filter(inIt).length;
+  if(!count){ toast('There are no learners to delete there','err'); return; }
+  if(!confirm(`Delete ALL ${count} learner(s) in ${label}?\n\nTheir marks will no longer show on sheets or reports. Finance keeps their fee records.\nA restore point is saved first (Undo > Restore points).`)) return;
+  try{ await takeSnapshot('Before deleting all learners in '+label, {code:school.code, force:true, kind:'rp'}); }catch(e){}
+  const now = currentSchool(); if(!now || now.code!==school.code) return;   // signed out while saving
+  const gone = now.students.filter(inIt);
+  if(!Array.isArray(now.finRetained)) now.finRetained = [];
+  gone.forEach(x=>{ if(!now.finRetained.some(r=>r.id===x.id)) now.finRetained.push(Object.assign({}, x, {removedByDosAt: Date.now()})); });
+  markDeleted(now, 'students', gone.map(x=>x.id));
+  now.students = now.students.filter(s=>!inIt(s));
+  stuBulkResult = null;
+  saveDB(DB); renderDOS(); toast(`${gone.length} learner(s) deleted from ${label}`);
 }
 function delStudent(id){
   if(!confirm('Remove this learner from the DOS lists? Finance will still keep their fee records until Finance removes them.')) return;
