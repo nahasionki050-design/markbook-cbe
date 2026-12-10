@@ -9499,7 +9499,9 @@ function tplTeacherAssessPicker(school, myClasses){
   <p class="small no-print">${myClasses.some(c=>!teacherSeesAll(c,'canPrintAssess')) ? 'Sheets show only your assigned learning area(s) — total, mean and position are based on those. ' : ''}${(typeof currentTeacher==='function'&&currentTeacher()&&(currentTeacher().classTeacherOf||[]).length)?'For a grade you are Class Teacher of, sheets show <b>all learning areas</b> for the whole class.':''}</p>
   <div class="row no-print">
     <div><label>Exam</label><select id="asExam">${examOpts}</select></div>
-    ${genderPickerHTML('asGender')}<div style="align-self:flex-end"><button onclick="runAssessSheet()">View / Print Sheet</button></div>
+    ${genderPickerHTML('asGender')}
+    <div><label>Show results as</label><select id="asShow" onchange="storageSet('sheetShow',this.value)">${[['marks','Marks'],['points','Points only'],['levels','Level & points']].map(([v,l])=>`<option value="${v}" ${sheetShow()===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div style="align-self:flex-end"><button onclick="runAssessSheet()">View / Print Sheet</button></div>
     ${combineBoxesHTML('asCombo', myClasses, 'asExam', true)}
   </div>
   <div id="assessArea"></div>
@@ -9884,11 +9886,16 @@ function renderTeacherHistory(){
 }
 
 /* ============================= ASSESSMENT SHEETS (shared) ============================= */
+// How the Grade Assessment Sheet shows each learning area: 'marks' | 'points' | 'levels' (level + points).
+// Defaults to points for anyone who enters marks as points.
+function sheetShow(){ const v = storageGet('sheetShow'); return ['marks','points','levels'].includes(v) ? v : (entryMode()==='points' ? 'points' : 'marks'); }
 function tplAssessPicker(school){
   return `<div class="card"><h2 class="no-print">🖨 Grade Assessment Sheet</h2>
   <div class="row no-print">
     <div><label>Exam</label><select id="asExam">${school.exams.map(e=>{const c=school.classes.find(x=>x.id===e.classId);return `<option value="${e.id}">${escapeHtml(e.name)} - ${c?escapeHtml(c.name):''} (${e.term} ${e.year})</option>`;}).join('') || '<option value="">No exams</option>'}</select></div>
-    ${genderPickerHTML('asGender')}<div style="align-self:flex-end"><button onclick="runAssessSheet()">View / Print Sheet</button></div>
+    ${genderPickerHTML('asGender')}
+    <div><label>Show results as</label><select id="asShow" onchange="storageSet('sheetShow',this.value)">${[['marks','Marks'],['points','Points only'],['levels','Level & points']].map(([v,l])=>`<option value="${v}" ${sheetShow()===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div style="align-self:flex-end"><button onclick="runAssessSheet()">View / Print Sheet</button></div>
     ${combineBoxesHTML('asCombo', school.classes.map(c=>c.id), 'asExam', true)}
   </div>
   <div id="assessArea"></div>
@@ -10043,14 +10050,16 @@ function viewClassAssessment(examId, targetId){
       if(!takesArea(school,s.id,a.id)) return {score:null,max,na:true};
       const score = (marksForExam[s.id]||{})[a.id];
       maxTotal += max;
-      if(score!=null){ total+=score; const pct=pctOf(score,max); const g=gradeFor(school,pct,exam.classId); totalPts+=g.points; }
-      return {score,max};
+      let g=null; if(score!=null){ total+=score; const pct=pctOf(score,max); g=gradeFor(school,pct,exam.classId); totalPts+=Number(g.points)||0; }
+      return {score,max,g};
     });
-    const meanPct = cells.reduce((s,c)=>s+ (c.score!=null?pctOf(c.score,c.max):0),0)/(cells.filter(c=>!c.na).length||1);
-    return {s, cells, total, totalPts, meanPct};
+    const nTk = cells.filter(c=>!c.na).length||1;
+    const meanPct = cells.reduce((s,c)=>s+ (c.score!=null?pctOf(c.score,c.max):0),0)/nTk;
+    return {s, cells, total, totalPts, meanPct, meanPts: totalPts/nTk};
   });
   // When some learners do not take every learning area, raw totals are not comparable, so positions go by Mean %.
-  const optMode = rows.some(r=>r.cells.some(c=>c.na)), rk = r=>optMode ? r.meanPct : r.total;
+  const show = qs('#asShow') ? qs('#asShow').value : sheetShow(), byPts = show!=='marks';
+  const optMode = rows.some(r=>r.cells.some(c=>c.na)), rk = r=>byPts ? (optMode ? r.meanPts : r.totalPts) : (optMode ? r.meanPct : r.total);
   rows.sort((a,b)=>rk(b)-rk(a));
   rows.forEach((r,i)=>{ r.position = i+1; if(i>0 && rk(rows[i-1])===rk(r)) r.position = rows[i-1].position; });
   // Positions above are class positions; the gender choice below only decides who is printed.
@@ -10073,17 +10082,18 @@ function viewClassAssessment(examId, targetId){
   const an = hasAssessNo(rows, r=>r.s);
   target.innerHTML = `
   <div class="print-only-block">
-  <div class="report-header">${schoolHeaderTop(school)}${schoolContactLine(school)}<p>${escapeHtml(exam.name)} — ${exam.term} ${exam.year} — ${escapeHtml(cls.name)}</p><p class="small">Grade Assessment Sheet</p>${genderNote(gm)}${optMode?'<p class="small">N/A = learner does not take that learning area. Their total, mean and level use only the areas they take, and positions go by Mean %.</p>':''}<p class="small">Class Teacher: ${escapeHtml(classTeacher)}</p>${scoped?'<p class="small">Assigned learning area(s) only — total, mean and position are based on these.</p>':''}${school.requireApproval?`<p class="small">Status: ${exam.resultsApproval==='approved'?'✅ Approved by DOS':'⚠ Provisional — not yet approved'}</p>`:''}</div>
-  <table><tr><th>Pos</th><th>Adm No.</th>${assessTh(an)}<th>Name</th><th>Sex</th>${areas.map(a=>`<th>${escapeHtml(a.name)}</th>`).join('')}<th>Total</th><th>Total Pts</th><th>Mean %</th><th>Level</th></tr>
+  <div class="report-header">${schoolHeaderTop(school)}${schoolContactLine(school)}<p>${escapeHtml(exam.name)} — ${exam.term} ${exam.year} — ${escapeHtml(cls.name)}</p><p class="small">Grade Assessment Sheet${show==='points'?' — Points':show==='levels'?' — Levels &amp; Points':''}</p>${genderNote(gm)}${optMode?'<p class="small">N/A = learner does not take that learning area. Their total, mean and level use only the areas they take, and positions go by Mean %.</p>':''}<p class="small">Class Teacher: ${escapeHtml(classTeacher)}</p>${scoped?'<p class="small">Assigned learning area(s) only — total, mean and position are based on these.</p>':''}${school.requireApproval?`<p class="small">Status: ${exam.resultsApproval==='approved'?'✅ Approved by DOS':'⚠ Provisional — not yet approved'}</p>`:''}</div>
+  <table><tr><th>Pos</th><th>Adm No.</th>${assessTh(an)}<th>Name</th><th>Sex</th>${areas.map(a=>`<th>${escapeHtml(a.name)}</th>`).join('')}${byPts?'<th>Total Pts</th><th>Mean Pts</th>':'<th>Total</th><th>Total Pts</th><th>Mean %</th>'}<th>Level</th></tr>
   ${groupedRowsHTML(rows, gm, 8+areas.length+(an?1:0), r=>r.s, r=>{
     const g = gradeFor(school,r.meanPct,exam.classId);
     return `<tr><td>${r.position}</td><td>${r.s.adm?escapeHtml(r.s.adm):'—'}</td>${assessTd(r.s,an)}<td>${escapeHtml(r.s.name)}</td><td>${r.s.gender==='M'?'M':r.s.gender==='F'?'F':''}</td>
-    ${r.cells.map(c=>`<td>${c.na?'N/A':(c.score??'-')}</td>`).join('')}
-    <td>${r.total}</td><td>${r.totalPts}</td><td>${r.meanPct.toFixed(1)}%</td><td>${raBadge(school,exam.classId,g.level)}</td></tr>`;
+    ${r.cells.map(c=>`<td>${c.na?'N/A':c.score==null?'-':show==='points'?escapeHtml(String(c.g.points)):show==='levels'?`${escapeHtml(c.g.level)} <b>${escapeHtml(String(c.g.points))}</b>`:c.score}</td>`).join('')}
+    ${byPts?`<td>${r.totalPts}</td><td>${r.meanPts.toFixed(1)}</td>`:`<td>${r.total}</td><td>${r.totalPts}</td><td>${r.meanPct.toFixed(1)}%</td>`}<td>${raBadge(school,exam.classId,g.level)}</td></tr>`;
   })}
   <tr class="rc-total"><td colspan="${4+(an?1:0)}" style="text-align:left">${gm==='M'?'BOYS AVERAGE':gm==='F'?'GIRLS AVERAGE':'CLASS AVERAGE'}</td>
-  ${subjAvg.map(v=>`<td>${v!=null?v.toFixed(1)+'%':'-'}</td>`).join('')}
-  <td>-</td><td>-</td><td>${classMeanPct.toFixed(1)}%</td><td>${raBadge(school,exam.classId,classMeanG.level)}</td></tr>
+  ${byPts ? areas.map((a,i)=>{ const v = rows.map(r=>r.cells[i].g).filter(Boolean); return `<td>${v.length?(v.reduce((t,g)=>t+(Number(g.points)||0),0)/v.length).toFixed(1):'-'}</td>`; }).join('')
+    : subjAvg.map(v=>`<td>${v!=null?v.toFixed(1)+'%':'-'}</td>`).join('')}
+  ${byPts?`<td>${rows.length?(rows.reduce((t,r)=>t+r.totalPts,0)/rows.length).toFixed(1):'-'}</td><td>${rows.length?(rows.reduce((t,r)=>t+r.meanPts,0)/rows.length).toFixed(1):'-'}</td>`:`<td>-</td><td>-</td><td>${classMeanPct.toFixed(1)}%</td>`}<td>${raBadge(school,exam.classId,classMeanG.level)}</td></tr>
   </table>
   ${subjLevelHTML(school, exam.classId, areas.map((a,i)=>({name:a.name, aid:a.id, L:rows.filter(r=>!r.cells[i].na && r.cells[i].score!=null).map(r=>({s:r.s, pct:pctOf(r.cells[i].score,r.cells[i].max)}))})), {names:true, sub: gm==='M'?'(boys)':gm==='F'?'(girls)':'(number of learners at each level)'})}
   ${genderSummaryHTML(school, exam.classId, allRows)}
