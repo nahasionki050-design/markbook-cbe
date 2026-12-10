@@ -7369,6 +7369,185 @@ function ocrImport(){
   OCR_ROWS = [];
   saveDB(DB); toast(added+' learner(s) added from the photo'); renderDOS();
 }
+/* ============================= FILL MARKS FROM A PHOTO OF A REPORT FORM / RESULT SLIP =============================
+   Uses the same in-browser reader as "Add learners from a photo". For each photo:
+   1) finds the learner: assessment no. > admission no. > best name match within the chosen grade;
+   2) matches each line to one of the grade's learning areas (full name, acronym like CRE, key word, common aliases);
+   3) reads the result on that line as marks (52, 52/100), percentage (52%), level (ME2 / ME) or points (5),
+      and converts it to a mark out of this exam's maximum. Nothing is saved until the DOS taps Save. */
+let SLIP_ROWS = [], SLIP_UNDO = null;
+const SLIP_ALIAS = [
+  [/\bcre\b|christian/i, 'christian religious|cre'], [/\bire\b|islam/i, 'islamic religious|ire'], [/\bhre\b|hindu/i, 'hindu religious|hre'],
+  [/sign language|\bksl\b/i, 'sign language|ksl'], [/kiswahili/i, 'kiswahili|kisw'], [/math/i, 'mathematics|maths|math'],
+  [/science/i, 'science|integrated science|sci'], [/pre.?tech/i, 'pre technical|pretechnical|pre tech'], [/creative/i, 'creative arts|creative'],
+  [/physical|\bpe\b/i, 'physical education|\\bpe\\b|phe'], [/social/i, 'social studies|social'], [/agri/i, 'agriculture|agric|agri'],
+  [/english/i, 'english|eng'], [/computer|\bict\b/i, 'computer|ict'], [/home science|nutrition/i, 'home science|nutrition'],
+  [/environment/i, 'environmental|environment'], [/literacy/i, 'literacy'], [/music/i, 'music'], [/business/i, 'business']
+];
+const slipNorm = t => ' '+String(t||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim()+' ';
+function slipAreaPatterns(areas){
+  return areas.map(a=>{
+    const n = slipNorm(a.name).trim(), words = n.split(' ').filter(w=>w.length>2 && !['and','the','studies','education'].includes(w));
+    const pats = [n];
+    const acr = n.split(' ').filter(w=>w!=='and').map(w=>w[0]).join(''); if(acr.length>=2 && acr.length<=4) pats.push(acr);
+    words.forEach(w=>{ if(!areas.some(b=>b!==a && slipNorm(b.name).includes(' '+w+' '))) pats.push(w); });
+    SLIP_ALIAS.forEach(([re,al])=>{ if(re.test(a.name)) al.split('|').forEach(x=>pats.push(x.replace(/\\b/g,''))); });
+    return {a, res:[...new Set(pats)].filter(Boolean).map(x=>new RegExp('\\s'+x.replace(/\s+/g,'\\s')+'\\s'))};
+  });
+}
+// Turns what was read into a mark out of `max`. type: auto | marks | pct | level | points
+function slipToMark(school, classId, raw, type, max){
+  const t = String(raw||'').trim().toUpperCase(); if(!t) return {mark:null};
+  const tbl = gradingFor(school, classId);
+  const lvl = () => { const c = t.replace(/[^A-Z0-9]/g,''); let bands = tbl.filter(g=>String(g.level).toUpperCase().replace(/[^A-Z0-9]/g,'')===c);
+    if(!bands.length && /^[A-Z]{2}$/.test(c)) bands = tbl.filter(g=>String(g.level).toUpperCase().startsWith(c));
+    if(!bands.length) return null; const lo = Math.min(...bands.map(b=>+b.min)), hi = Math.max(...bands.map(b=>+b.max));
+    for(const pc of [(lo+hi)/2, Math.ceil((lo+hi)/2), lo]){ const mk = Math.round(pc*max/100*10)/10; if(bands.includes(gradeFor(school,pctOf(mk,max),classId))) return mk; }
+    return Math.round(lo*max/100*10)/10; };
+  const fr = t.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/), num = t.match(/^(\d+(?:\.\d+)?)\s*%?$/);
+  let kind = type;
+  if(kind==='auto') kind = fr ? 'frac' : /%$/.test(t) ? 'pct' : /^[A-Z]{2}\s?\d?$/.test(t) ? 'level' : num ? 'marks' : '';
+  if(kind==='frac' || (fr && kind==='marks')){ if(!fr || +fr[2]<=0) return {mark:null, kind}; return {mark: Math.round(Math.min(1,+fr[1]/+fr[2])*max*10)/10, kind:'frac'}; }
+  if(kind==='level'){ const mk = lvl(); return {mark: mk, kind}; }
+  if(!num) return {mark:null, kind};
+  const v = +num[1];
+  if(kind==='pct') return {mark: v>100?null:Math.round(v*max/100*10)/10, kind};
+  if(kind==='points') return {mark: pointsToMark(school, classId, v, max), kind};
+  return {mark: v>max?null:v, kind:'marks'};
+}
+function slipValueFrom(rest, school, classId){
+  const r = rest.replace(/[|]/g,' ').trim(), lv = gradingFor(school, classId).map(g=>String(g.level).toUpperCase());
+  let m = r.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/); if(m) return {raw:m[1]+'/'+m[2], type:'auto'};
+  m = r.match(/(\d+(?:\.\d+)?)\s*%/); if(m) return {raw:m[1]+'%', type:'auto'};
+  const nums = (r.match(/\b\d+(?:\.\d+)?\b/g)||[]).map(Number);
+  const topPts = Math.max(0, ...gradingFor(school,classId).map(g=>+g.points||0));
+  const big = nums.find(n=>n>topPts && n<=100);
+  if(big!=null) return {raw:String(big), type:'marks'};             // a mark printed beside the level wins over the level
+  m = r.toUpperCase().match(/\b(EE|ME|AE|BE)\s?([1-4])?\b/);
+  if(m){ const code = m[1]+(m[2]||''); return {raw: lv.includes(code)||!m[2] ? code : m[1], type:'level'}; }
+  if(nums.length) return {raw:String(nums[0]), type: nums[0]<=topPts ? 'points' : 'marks', check:true};
+  return {raw:'', type:'auto'};
+}
+function slipFindLearner(school, classId, text){
+  const pool = school.students.filter(s=>s.classId===classId), up = text.toUpperCase();
+  const an = up.match(/\b([A-Z8])\s?([0-9O]{9})\b/);
+  if(an){ const code = (an[1]==='8'?'B':an[1])+an[2].replace(/O/g,'0'); const s = school.students.find(x=>x.assessNo===code); if(s) return {sid:s.id, how:'assessment no.'}; }
+  const adm = text.match(/adm(?:ission)?\.?\s*(?:no|number)?\.?\s*[:\-]?\s*([A-Za-z0-9\/\-]+)/i);
+  if(adm){ const s = pool.find(x=>x.adm && String(x.adm).toLowerCase()===adm[1].toLowerCase()); if(s) return {sid:s.id, how:'admission no.'}; }
+  const nt = slipNorm(text); let best=null, bs=0;
+  pool.forEach(s=>{ const w = slipNorm(s.name).trim().split(' ').filter(x=>x.length>1); if(!w.length) return; const hit = w.filter(x=>nt.includes(' '+x+' ')).length, sc = hit/w.length + (hit===w.length?1:0); if(hit && sc>bs){ bs=sc; best=s; } });
+  return best ? {sid:best.id, how: bs>=2 ? 'name' : 'name (partly) — check', weak: bs<2} : {sid:'', how:'not found — choose', weak:true};
+}
+function slipParse(school, classId, exam, text){
+  const areas = areasForClass(school, classId), P = slipAreaPatterns(areas), got = {};
+  text.split('\n').forEach(line=>{
+    if(/pathway|\btotal\b|\bmean\b|average|position/i.test(line)) return;   // summary lines, not learning areas
+    const n = slipNorm(line); let best=null;
+    P.forEach(p=>p.res.forEach(re=>{ const m = n.match(re); if(m && (!best || m[0].length>best.len)) best = {a:p.a, len:m[0].length, end:m.index+m[0].length}; }));
+    if(!best || got[best.a.id]) return;
+    // value region = original line after the subject words; find it by cutting the same number of letters
+    const last = n.slice(0, best.end).trim().split(' ').pop(), low = line.toLowerCase(), at = low.search(new RegExp('(^|[^a-z0-9])'+last+'(?![a-z0-9])'));
+    const rest = at<0 ? '' : line.slice(at + (low[at]===last[0]?0:1) + last.length);
+    const v = slipValueFrom(rest, school, classId);
+    got[best.a.id] = {aid:best.a.id, line:line.trim().slice(0,70), raw:v.raw, type:v.type, check:!!v.check};
+  });
+  return areas.map(a=>{ const g = got[a.id]; return g ? Object.assign({on:true}, g) : {aid:a.id, line:'', raw:'', type:'auto', on:false}; });
+}
+async function slipPickPhotos(input){
+  const files = Array.from(input.files||[]); input.value='';
+  if(!files.length) return;
+  const school = currentSchool(), classId = qs('#dmClass').value, examId = qs('#dmExam').value;
+  const exam = school.exams.find(e=>e.id===examId);
+  const say = t => { const m = qs('#slipMsg'); if(m) m.innerHTML = t; };
+  if(!exam){ say('<b style="color:#9c2c2c">Choose the Grade and an Exam above first.</b>'); return; }
+  try{ say('⏳ Loading the text reader…'); await ocrLoadLib(); }
+  catch(e){ say('<b style="color:#9c2c2c">Could not load the text reader. Check the internet connection and try again.</b>'); return; }
+  let worker;
+  try{
+    worker = await Tesseract.createWorker('eng', 1, {logger: m=>{ if(m.status==='recognizing text') say(`⏳ Reading slip… ${Math.round((m.progress||0)*100)}%`); }});
+    await worker.setParameters({tessedit_pageseg_mode:'6', preserve_interword_spaces:'1'});
+    for(let f=0; f<files.length; f++){
+      say(`⏳ Reading slip ${f+1} of ${files.length}…`);
+      const canvas = await ocrPrepImage(files[f]);
+      const {data} = await worker.recognize(canvas), text = data.text||'';
+      const who = slipFindLearner(school, classId, text);
+      SLIP_ROWS.push({examId, classId, file: files[f].name, sid: who.sid, how: who.how, weak: !!who.weak, rows: slipParse(school, classId, exam, text), text});
+    }
+    say(`✅ Read ${files.length} slip(s). Check the learner and every value, then tap <b>Save marks</b>.`);
+  }catch(e){ console.error(e); say('<b style="color:#9c2c2c">Reading failed: '+escapeHtml(e.message||String(e))+'</b>'); }
+  finally{ try{ if(worker) await worker.terminate(); }catch(e){} }
+  slipRender();
+}
+function slipRender(){
+  const host = qs('#slipReview'); if(!host) return;
+  const school = currentSchool();
+  if(!SLIP_ROWS.length){ host.innerHTML=''; return; }
+  const usedSid = {}; SLIP_ROWS.forEach(S=>{ if(S.sid) usedSid[S.sid]=(usedSid[S.sid]||0)+1; });
+  let total = 0;
+  host.innerHTML = SLIP_ROWS.map((S,si)=>{
+    const exam = school.exams.find(e=>e.id===S.examId), cls = school.classes.find(c=>c.id===S.classId);
+    if(!exam) return '';
+    const pool = studentsForExam(school, exam), mk = (school.marks[S.examId]||{})[S.sid]||{};
+    const rows = S.rows.map((r,ri)=>{
+      const a = school.learningAreas.find(x=>x.id===r.aid); if(!a) return '';
+      const max = exam.maxMarksByArea[r.aid] ?? 100, cv = slipToMark(school, S.classId, r.raw, r.type, max);
+      const na = S.sid && !takesArea(school,S.sid,r.aid), papers = examParts(exam,r.aid).length>0;
+      r.mark = cv.mark; r.ok = r.on && cv.mark!=null && !na && !papers && !!S.sid;
+      if(r.ok) total++;
+      const prev = mk[r.aid], g = cv.mark!=null ? gradeFor(school,pctOf(cv.mark,max),S.classId) : null;
+      const warn = (r.raw && cv.mark==null) || r.check;
+      return `<tr style="${!r.on||na||papers?'opacity:.55':''}"><td><input type="checkbox" style="width:auto" ${r.on?'checked':''} ${na||papers?'disabled':''} onchange="slipSet(${si},${ri},'on',this.checked)"></td>
+      <td style="text-align:left"><b>${escapeHtml(a.name)}</b>${r.line?`<div class="small" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(r.line)}">read: ${escapeHtml(r.line)}</div>`:'<div class="small">not found on slip</div>'}</td>
+      <td><input value="${escapeHtml(r.raw)}" style="width:80px${warn?';border-color:var(--gold);background:#fff6e5':''}" onchange="slipSet(${si},${ri},'raw',this.value)"></td>
+      <td><select style="width:auto" onchange="slipSet(${si},${ri},'type',this.value)">${[['auto','Auto'],['marks','Marks'],['pct','%'],['level','Level'],['points','Points']].map(([v,l])=>`<option value="${v}" ${r.type===v?'selected':''}>${l}</option>`).join('')}</select></td>
+      <td><b>${na?'N/A':papers?'papers':cv.mark!=null?cv.mark+' / '+max:'-'}</b></td><td>${g?raBadge(school,S.classId,g.level):'-'}</td>
+      <td>${prev!=null?`${prev}${cv.mark!=null&&+prev!==+cv.mark?' <span class="small" style="color:#9c2c2c">will change</span>':''}`:'<span class="small">empty</span>'}</td></tr>`;
+    }).join('');
+    const dupe = S.sid && usedSid[S.sid]>1;
+    return `<div class="card" style="margin:8px 0;padding:10px">
+      <div class="row" style="align-items:flex-end"><div style="flex:2 1 220px"><label>Learner <span class="small">(${escapeHtml(S.how)})</span></label>
+      <select style="${S.weak||!S.sid||dupe?'border-color:var(--gold);background:#fff6e5':''}" onchange="slipSetLearner(${si},this.value)"><option value="">— Choose learner —</option>${pool.map(st=>`<option value="${st.id}" ${st.id===S.sid?'selected':''}>${escapeHtml(st.name)}${st.adm?' ('+escapeHtml(st.adm)+')':''}${st.assessNo?' · '+escapeHtml(st.assessNo):''}</option>`).join('')}</select>
+      ${dupe?'<div class="small" style="color:#9c2c2c">This learner is chosen on more than one slip.</div>':''}</div>
+      <div class="small">${escapeHtml(cls?cls.name:'')} · ${escapeHtml(exam.name)} (${escapeHtml(exam.term)} ${exam.year})<br>Photo: ${escapeHtml(S.file)}</div>
+      <div><button class="ghost" onclick="SLIP_ROWS.splice(${si},1);slipRender()">✕ Remove slip</button></div></div>
+      <div style="overflow-x:auto"><table><tr><th>Save</th><th style="text-align:left">Learning area</th><th>Value read</th><th>Read as</th><th>Mark to save</th><th>Level</th><th>Current mark</th></tr>${rows}</table></div>
+      <details><summary class="small" style="cursor:pointer">Show the text that was read</summary><pre class="small" style="white-space:pre-wrap;max-height:180px;overflow:auto">${escapeHtml(S.text)}</pre></details></div>`;
+  }).join('') + `<p class="small">Highlighted values could not be converted or are uncertain (a small number may be points or marks — set <b>Read as</b>). Levels and points are saved as the middle mark of that level. Learning areas the learner does not take, or that are split into papers, are skipped.</p>
+  <div class="flexbtns"><button onclick="slipSave()">💾 Save marks (${total})</button><button class="ghost" onclick="SLIP_ROWS=[];slipRender();qs('#slipMsg').textContent=''">Clear</button></div>`;
+}
+function slipSet(si,ri,k,v){ const r = ((SLIP_ROWS[si]||{}).rows||[])[ri]; if(!r) return; r[k]=v; if(k==='raw'){ r.on = !!String(v).trim(); r.check=false; } if(k==='type') r.check=false; slipRender(); }
+function slipSetLearner(si,sid){ const S = SLIP_ROWS[si]; if(!S) return; S.sid = sid; S.how = 'chosen'; S.weak = false; slipRender(); }
+function slipSave(){
+  const school = currentSchool();
+  const dup = {}; for(const S of SLIP_ROWS){ if(!S.sid) continue; if(dup[S.sid]){ toast('The same learner is chosen on two slips — fix it first','err'); return; } dup[S.sid]=1; }
+  const todo = []; SLIP_ROWS.forEach(S=>S.rows.forEach(r=>{ if(r.ok) todo.push({S,r}); }));
+  if(!todo.length){ toast('Nothing to save — choose the learner and check the values','err'); return; }
+  const changes = todo.filter(({S,r})=>{ const p=((school.marks[S.examId]||{})[S.sid]||{})[r.aid]; return p!=null && +p!==+r.mark; }).length;
+  if(changes && !confirm(`${changes} existing mark(s) will be replaced. Continue?`)) return;
+  const undo = [];
+  todo.forEach(({S,r})=>{
+    const exam = school.exams.find(e=>e.id===S.examId); if(!exam) return;
+    school.marks[S.examId] = school.marks[S.examId]||{}; const m = school.marks[S.examId][S.sid] = school.marks[S.examId][S.sid]||{};
+    undo.push({examId:S.examId, sid:S.sid, aid:r.aid, prev: m[r.aid]==null?null:m[r.aid]});
+    m[r.aid] = r.mark;
+    if(exam.resultsApproval==='approved'){ exam.resultsApproval='pending'; exam.approvedBy=''; exam.approvalAt=''; touchExam(exam); }
+    pushMarkToCloud(school.code, S.examId, S.sid, r.aid, r.mark);
+  });
+  saveDB(DB);
+  SLIP_UNDO = undo; SLIP_ROWS = [];
+  slipRender(); qs('#slipMsg').innerHTML = `✅ Saved ${undo.length} mark(s) for ${Object.keys(dup).length} learner(s).`;
+  const u = qs('#slipUndo'); if(u) u.innerHTML = `<div class="flexbtns"><button class="ghost" onclick="slipUndo()">↩ Undo this fill</button></div>`;
+  try{ if(qs('#dosMarksGridArea') && qs('#dosMarksGridArea').innerHTML.trim()) loadDosMarksGrid(); }catch(e){}
+}
+function slipUndo(){
+  if(!SLIP_UNDO || !SLIP_UNDO.length) return;
+  if(!confirm('Put back the marks exactly as they were before this fill?')) return;
+  const school = currentSchool();
+  SLIP_UNDO.forEach(u=>{ const m = ((school.marks[u.examId]||{})[u.sid]); if(!m) return; if(u.prev==null) delete m[u.aid]; else m[u.aid]=u.prev; pushMarkToCloud(school.code, u.examId, u.sid, u.aid, u.prev); });
+  saveDB(DB); toast('Marks restored'); SLIP_UNDO = null;
+  const el = qs('#slipUndo'); if(el) el.innerHTML=''; qs('#slipMsg').textContent='';
+  try{ if(qs('#dosMarksGridArea') && qs('#dosMarksGridArea').innerHTML.trim()) loadDosMarksGrid(); }catch(e){}
+}
 function delStudent(id){
   if(!confirm('Remove this learner from the DOS lists? Finance will still keep their fee records until Finance removes them.')) return;
   const school = currentSchool(); const gone = school.students.find(s=>s.id===id);
@@ -9027,6 +9206,10 @@ function tplDosMarks(school){
     <div><label>Exam</label><select id="dmExam"></select></div>
   </div>
   <div class="flexbtns"><button onclick="loadDosMarksGrid()">Load Marks Sheet</button></div>
+  <details class="no-print" style="border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin:10px 0;background:#fbfcfe"><summary style="cursor:pointer;font-weight:700;color:var(--navy)">📷 Fill marks from a photo of a report form / result slip</summary>
+  <p class="small">Choose the <b>Grade</b> and <b>Exam</b> above, then take a photo of a learner's report form or result slip (from another school, a KNEC slip, an old report…). You can pick many photos at once, one slip per photo. The app finds the learner (by assessment no., admission no. or name) and reads every learning area's result, whether it is written as <b>marks</b> (52 or 52/100), a <b>percentage</b> (52%), a <b>level</b> (ME2, EE) or <b>points</b> (5). Levels and points become the middle mark of that level. You check everything before saving, and the last fill can be undone.</p>
+  <input type="file" accept="image/*" multiple onchange="slipPickPhotos(this)">
+  <p class="small" id="slipMsg"></p><div id="slipReview"></div><div id="slipUndo"></div></details>
   <div id="dosMarksGridArea"></div>
   </div>`;
 }
