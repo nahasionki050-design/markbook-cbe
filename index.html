@@ -1033,7 +1033,7 @@ function saveDB(db, opts){
     // cloud echo of an earlier push arrives while more edits are still in flight (e.g.
     // adding a second teacher right after the first), the echo's older timestamp can
     // never be mistaken for newer and silently overwrite this fresher local change.
-    const activeSchool = (session && (session.role==='dos'||session.role==='teacher'||session.role==='sadmin')) ? db.schools[session.schoolCode] : null;
+    const activeSchool = (session && (session.role==='dos'||session.role==='teacher'||session.role==='sadmin'||session.role==='finance')) ? db.schools[session.schoolCode] : null;
     if(activeSchool){ activeSchool._updatedAt = Date.now(); reviveDeleted(activeSchool); }
   }
   _dbRef = db; _dbDirty = true;
@@ -1434,7 +1434,7 @@ function runScheduledCloudPush(school){
 }
 function scheduleCloudPush(){
   if(!syncState.enabled) return;
-  const school = (session && (session.role==='dos'||session.role==='teacher'||session.role==='sadmin')) ? DB.schools[session.schoolCode] : null;
+  const school = (session && (session.role==='dos'||session.role==='teacher'||session.role==='sadmin'||session.role==='finance')) ? DB.schools[session.schoolCode] : null;
   if(!school || !school.syncConfig || !school.syncConfig.enabled || !fbDb) return;
   clearTimeout(syncState.pushTimer);
   syncState.pushTimer = setTimeout(()=>{ syncState.pushTimer = 0; runScheduledCloudPush(DB.schools[school.code] || school); }, 1500);   // a burst of edits goes up as one push
@@ -1450,7 +1450,7 @@ function flushCloudPush(){
   if(!syncState.pushTimer) return;
   clearTimeout(syncState.pushTimer); syncState.pushTimer = 0;
   if(!syncState.enabled || !fbDb) return;
-  const school = (session && (session.role==='dos'||session.role==='teacher'||session.role==='sadmin')) ? DB.schools[session.schoolCode] : null;
+  const school = (session && (session.role==='dos'||session.role==='teacher'||session.role==='sadmin'||session.role==='finance')) ? DB.schools[session.schoolCode] : null;
   if(!school || !school.syncConfig || !school.syncConfig.enabled) return;
   runScheduledCloudPush(school);
 }
@@ -2747,7 +2747,7 @@ function assignMissingAdmissions(){
   saveDB(DB); toast(`Assigned ${missing.length} admission number(s)`);
   renderDOS();
 }
-function takeRetainedId(school, adm){ if(!adm) return null; const i=(school.finRetained||[]).findIndex(x=>x.adm===adm); if(i<0) return null; const id=school.finRetained[i].id; school.finRetained.splice(i,1); delete (school.finHidden||{})[id]; return id; }
+function takeRetainedId(school, adm){ if(!adm) return null; const i=(school.finRetained||[]).findIndex(x=>x.adm===adm); if(i<0) return null; const id=school.finRetained[i].id; school.finRetained.splice(i,1); delete (school.finHidden||{})[id]; const dm = school.deleted && school.deleted.students; if(dm && dm[id]>0) dm[id] = -Date.now(); return id; }
 function unionStudents(list){ return [...new Map(list.map(s=>[s.id,s])).values()].sort(admOrName); }
 /* ===== Gender helpers ===== */
 function normGender(v){ const t=String(v||'').trim().toLowerCase(); if(['m','male','boy'].includes(t)) return 'M'; if(['f','female','girl'].includes(t)) return 'F'; return ''; }
@@ -6881,9 +6881,12 @@ function filteredStudents(school){
     return admOrName(a,b);
   });
 }
+// The Assess. No. column appears as soon as any learner in the school has one.
+function stuHeadHTML(school){ return `<tr><th>#</th><th>Adm No.</th>${assessTh(hasAssessNo(school.students))}<th>Name</th><th>Gender</th><th>Grade</th><th>Parent Phone</th><th>Parent PIN</th><th>Actions</th></tr>`; }
 function studentRowsHTML(school){
   const list = filteredStudents(school), pd = school.parentDetails!==false, grouped = stuSort==='grade';
-  if(!list.length) return `<tr><td colspan="8" class="small" style="padding:18px">${school.students.length?'No learners match your filter. Try clearing the search or filters.':'No learners yet. Use “➕ Add a learner” above.'}</td></tr>`;
+  const an = hasAssessNo(school.students), cols = an ? 9 : 8;
+  if(!list.length) return `<tr><td colspan="${cols}" class="small" style="padding:18px">${school.students.length?'No learners match your filter. Try clearing the search or filters.':'No learners yet. Use “➕ Add a learner” above.'}</td></tr>`;
   const mc = v => v ? '' : ' stu-miss';
   let out = '', lastG = null, n = 0;
   list.forEach(s=>{
@@ -6892,20 +6895,21 @@ function studentRowsHTML(school){
       lastG = gk; n = 0;
       const inG = list.filter(x=>(x.classId||'')===gk || (!cls && !school.classes.some(c=>c.id===x.classId)));
       const bo = inG.filter(x=>x.gender==='M').length, gi = inG.filter(x=>x.gender==='F').length;
-      out += `<tr class="stu-grp"><td colspan="8">🏷 ${cls?escapeHtml(cls.name):'Unassigned'} <span>· ${inG.length} learner(s) · ${bo} boys · ${gi} girls</span></td></tr>`;
+      out += `<tr class="stu-grp"><td colspan="${cols}">🏷 ${cls?escapeHtml(cls.name):'Unassigned'} <span>· ${inG.length} learner(s) · ${bo} boys · ${gi} girls</span></td></tr>`;
     }
     n++;
     out += `<tr class="stu-row"><td class="stu-n">${n}</td>
     <td><input class="${mc(s.adm).trim()}" value="${escapeHtml(s.adm||'')}" placeholder="Adm no." style="min-width:80px" onchange="updStudentAdm('${s.id}', this.value, this)"></td>
+    ${an?`<td><input class="${mc(s.assessNo).trim()}" value="${escapeHtml(s.assessNo||'')}" placeholder="Assess. no." style="min-width:110px" onchange="updStudentAssessNo('${s.id}', this.value, this)"></td>`:''}
     <td class="stu-name"><div style="display:flex;gap:6px;align-items:center"><label class="stu-av ${s.photo?'':'stu-miss'}" title="Tap to add or change photo">${s.photo?`<img src="${s.photo}" alt="">`:'📷'}<input type="file" accept="image/*" style="display:none" onchange="stuPhotoPick('${s.id}',this)"></label><input value="${escapeHtml(s.name)}" style="min-width:150px;font-weight:600" onchange="updStudentName('${s.id}', this.value, this)"></div></td>
     <td><select class="${mc(s.gender==='M'||s.gender==='F').trim()}" onchange="updStudentGender('${s.id}', this.value)"><option value="" ${!s.gender?'selected':''}>—</option><option value="M" ${s.gender==='M'?'selected':''}>Boy</option><option value="F" ${s.gender==='F'?'selected':''}>Girl</option></select></td>
     <td><select onchange="updStudentClass('${s.id}', this.value, this)">${cls?'':'<option value="" selected>— Unassigned —</option>'}${school.classes.map(c=>`<option value="${c.id}" ${c.id===s.classId?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></td>
     <td><input class="${mc(s.parentPhone).trim()}" value="${escapeHtml(s.parentPhone||'')}" placeholder="07…" style="min-width:110px" inputmode="tel" onchange="updStudentPhone('${s.id}', this.value, this)"></td>
     <td style="white-space:nowrap"><input class="${mc(s.parentPin).trim()}" value="${escapeHtml(s.parentPin||'')}" placeholder="PIN" style="width:76px" inputmode="numeric" onchange="updStudentPin('${s.id}', this.value, this)"> <button class="ghost" title="Generate a new PIN" onclick="regenStudentPin('${s.id}')">🔁</button></td>
     <td style="white-space:nowrap"><button class="ghost" title="More details" onclick="stuToggle(this)">▾ More</button> <button class="danger" title="Delete learner" onclick="delStudent('${s.id}')">✕</button></td></tr>
-    <tr class="stu-more" style="display:none"><td></td><td colspan="7"><div class="stu-moregrid">
+    <tr class="stu-more" style="display:none"><td></td><td colspan="${cols-1}"><div class="stu-moregrid">
       <label>Photo<span style="display:flex;gap:6px;margin-top:2px"><label class="small" style="cursor:pointer;background:#eef2f7;border:1px solid var(--border);border-radius:7px;padding:7px 10px;color:var(--navy);font-weight:700">📷 ${s.photo?'Change':'Upload / take'}<input type="file" accept="image/*" capture="user" style="display:none" onchange="stuPhotoPick('${s.id}',this)"></label>${s.photo?`<button class="danger" onclick="stuPhotoRemove('${s.id}')">Remove</button>`:''}</span>${s.photo?`<span class="small" style="display:block;margin-top:4px">Background: ${photoBgCtl('pbg_'+s.id,s.photoBg||(s.photoOrig?(school.photoBg||'cert'):'none'),'stuPhotoBg',"'"+s.id+"',")}</span>`:''}</label>
-      <label>KNEC Assessment No.<input value="${escapeHtml(s.assessNo||'')}" placeholder="— none —" onchange="updStudentAssessNo('${s.id}', this.value, this)"></label>
+      ${an?'':`<label>KNEC Assessment No.<input value="${escapeHtml(s.assessNo||'')}" placeholder="— none —" onchange="updStudentAssessNo('${s.id}', this.value, this)"></label>`}
       ${pd?`<label>Parent / Guardian<input value="${escapeHtml(s.parentName||'')}" placeholder="Name" onchange="updStudentParent('${s.id}','parentName',this.value,this)"></label>
       <label>Relationship<select onchange="updStudentParent('${s.id}','parentRel',this.value,this)">${['','Mother','Father','Guardian','Other'].map(o=>`<option value="${o}" ${(s.parentRel||'')===o?'selected':''}>${o||'—'}</option>`).join('')}</select></label>
       <label>Parent ID / Passport<input value="${escapeHtml(s.parentId||'')}" placeholder="ID no." onchange="updStudentParent('${s.id}','parentId',this.value,this)"></label>
@@ -7016,6 +7020,7 @@ function stuCountText(school){
 let _stuRowsT=0; function debStuRows(){ clearTimeout(_stuRowsT); _stuRowsT=setTimeout(renderStudentRows,200); }
 function renderStudentRows(){
   const school = currentSchool(); if(!school || !qs('#stuRows')) return;
+  if(qs('#stuHead')) qs('#stuHead').innerHTML = stuHeadHTML(school);
   qs('#stuRows').innerHTML = studentRowsHTML(school);
   if(qs('#stuCount')) qs('#stuCount').textContent = stuCountText(school);
 }
@@ -7071,14 +7076,15 @@ function tplStudents(school){
   <button class="ghost" onclick="stuPhotoReapplyAll()">🔄 Apply to all existing photos</button></div><p class="small" id="stuPhotoBgMsg"></p></details>
 
   <details class="stu-box"><summary>📋 Add many learners at once (bulk paste)</summary>
-  <p class="small">One learner per line, “Admission,Name,Gender,ParentPhone”. Gender is <b>Boy/Girl</b> (or M/F) and may be left out. Blank admission or phone is OK. They go into the grade chosen in “Add a learner” above.</p>
+  <p class="small">One learner per line, “Admission,Name,Gender,ParentPhone”. Gender is <b>Boy/Girl</b> (or M/F) and may be left out. Blank admission or phone is OK. You can also copy the columns straight from Excel.</p>
+  <label>Add these learners to grade</label><select id="bulkClass">${school.classes.map(c=>`<option value="${c.id}" ${c.id===stuFilterGrade?'selected':''}>${escapeHtml(c.name)}</option>`).join('') || '<option value="">No grades yet: add one in Grades first</option>'}</select>
   <textarea id="bulkStu" rows="3" placeholder="1001,John Mwangi,Boy,0712345678
 ,Faith Wanjiru,Girl,
 Amina Hassan"></textarea>
   <label class="small" style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="bulkHasAssess" style="width:auto;margin:0"> My lines have a <b>KNEC Assessment No.</b> as the 2nd column</label>
   ${pd?'<label class="small" style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="bulkHasParent" style="width:auto;margin:0"> My lines <b>end with Parent Name and Parent ID</b> (last two columns, either may be empty)</label>':''}
   ${autoAdmBoxHTML('bulkAutoAdm','<b>Assign admission numbers automatically</b> to lines that have no admission number (untick to leave them blank).')}
-  <div class="flexbtns"><button class="ghost" onclick="bulkAddStudents()">Add Bulk to Selected Grade</button></div></details>
+  <div class="flexbtns"><button onclick="bulkAddStudents()">Add Bulk to Selected Grade</button></div><div id="bulkResult">${bulkResultHTML(school)}</div></details>
 
   <details class="stu-box"><summary>📷 Add learners from a photo of a class list</summary>
   <p class="small">Take a clear photo of a printed list (e.g. the KNEC registration list) or pick one from the gallery. The app reads the <b>Assessment No.</b>, <b>Name</b> and <b>Gender</b> of every row, plus the <b>religious subject</b> (CRE/IRE/HRE) and <b>KIS/KSL</b> where the list has them. You check and correct everything before anything is saved. Reading needs an internet connection the first time.</p>
@@ -7106,7 +7112,7 @@ Amina Hassan"></textarea>
     <div><label>Sort by</label><select onchange="stuPick('sort',this.value)"><option value="grade" ${stuSort==='grade'?'selected':''}>Grade, then Adm no.</option><option value="adm" ${stuSort==='adm'?'selected':''}>Admission no.</option><option value="name" ${stuSort==='name'?'selected':''}>Name A–Z</option></select></div>
   </div>
   <p class="small" id="stuCount">${stuCountText(school)}</p>
-  <div class="stu-wrap"><table><thead><tr><th>#</th><th>Adm No.</th><th>Name</th><th>Gender</th><th>Grade</th><th>Parent Phone</th><th>Parent PIN</th><th>Actions</th></tr></thead><tbody id="stuRows">${studentRowsHTML(school)}</tbody></table></div>
+  <div class="stu-wrap"><table><thead id="stuHead">${stuHeadHTML(school)}</thead><tbody id="stuRows">${studentRowsHTML(school)}</tbody></table></div>
   <p class="small">Tip: highlighted boxes are missing information. Tap <b>▾ More</b> on a learner for assessment no. and parent details.</p></div>`;
 }
 // Optional parent/guardian details (name, relationship, ID/passport number, second phone). Kept in the DOS
@@ -7169,6 +7175,7 @@ function addStudent(){
   const gender = normGender(qs('#stuGender') ? qs('#stuGender').value : '');
   if(!name||!classId){ toast('Enter at least the learner name and grade','err'); return; }
   const school = currentSchool();
+  if(!school.classes.some(c=>c.id===classId)){ toast('That grade was removed. Choose the grade again','err'); renderDOS(); return; }
   // Uniqueness only matters when an admission number was actually given — multiple
   // learners are allowed to have no admission number at the same time.
   const holder = adm0 ? school.students.find(s=>s.adm===adm0) : null;
@@ -7183,7 +7190,7 @@ function addStudent(){
   if(assessNo && school.students.some(s=>s.assessNo===assessNo)){ toast('Assessment number already exists','err'); return; }
   let adm = adm0;
   if(!adm && autoAdmChecked('#stuAutoAdm')) adm = makeAdmAllocator(school)();
-  const _rid = takeRetainedId(school, adm); school.students.push({id:_rid||uid('stu_'), adm, assessNo, name: name.replace(/\s+/g,' '), classId, gender, parentPhone, parentName, parentRel, parentId, parentPhone2, photo: (typeof stuNewPhotoData==='string'?stuNewPhotoData:''), ...(stuNewPhotoData&&stuNewPhotoOrig?{photoOrig:stuNewPhotoOrig, photoBg:stuNewPhotoBgV}:{}), parentPin: genParentPin()}); stuNewPhotoData=''; stuNewPhotoOrig=''; stuNewPhotoBgV=''; saveDB(DB); renderDOS();
+  const _rid = takeRetainedId(school, adm); school.students.push({id:_rid||uid('stu_'), adm, assessNo, name: name.replace(/\s+/g,' '), classId, gender, parentPhone, parentName, parentRel, parentId, parentPhone2, photo: (typeof stuNewPhotoData==='string'?stuNewPhotoData:''), ...(stuNewPhotoData&&stuNewPhotoOrig?{photoOrig:stuNewPhotoOrig, photoBg:stuNewPhotoBgV}:{}), parentPin: genParentPin()}); stuNewPhotoData=''; stuNewPhotoOrig=''; stuNewPhotoBgV=''; stuFilterGrade = classId; stuSearch = ''; stuFilterGender = ''; stuMissing = ''; saveDB(DB); renderDOS(); toast(name+' added');
 }
 // Lets HOI/DOS correct a learner's admission number directly from the Learners table
 // (e.g. it was mistyped or a number gets assigned later) without removing and re-adding
@@ -7213,7 +7220,8 @@ function updStudentAssessNo(id, val, inputEl){
     if(inputEl) inputEl.value = s.assessNo||'';
     return;
   }
-  s.assessNo = an; saveDB(DB); toast(an ? 'Assessment number updated' : 'Assessment number cleared');
+  const had = hasAssessNo(school.students);
+  s.assessNo = an; saveDB(DB); if(had!==hasAssessNo(school.students)) renderStudentRows(); toast(an ? 'Assessment number updated' : 'Assessment number cleared');
 }
 // Lets HOI/DOS set a specific Parent PIN by hand (e.g. the school wants something the
 // parent will find memorable) instead of the random one generated at creation.
@@ -7250,49 +7258,85 @@ function fillMissingParentPins(){
   saveDB(DB); renderStudentRows();
   toast(`Generated ${missing.length} new Parent PIN(s)`);
 }
-function bulkAddStudents(){
-  const classId = qs('#stuClass').value; const school = currentSchool();
-  const lines = qs('#bulkStu').value.split('\n').map(l=>l.trim()).filter(Boolean);
-  const hasAssessCol = !!(qs('#bulkHasAssess') && qs('#bulkHasAssess').checked);
-  const hasParentCol = !!(qs('#bulkHasParent') && qs('#bulkHasParent').checked);
-  let added=0, moved=0; const skipped=[];
-  const autoAdm = autoAdmChecked('#bulkAutoAdm'), nextAdm = autoAdm ? makeAdmAllocator(school) : null;
-  lines.forEach(l=>{
-    let adm='', name='', parentPhone='', gender='', assessNo='', parentName='', parentId='';
-    if(l.includes(',')){
-      const parts = l.split(',').map(x=>x.trim());
-      // Optional LAST two columns: Parent Name, Parent ID (only when the tick-box is on).
-      if(hasParentCol && parts.length>=4){ parentId = (parts.pop()||'').slice(0,20); parentName = parts.pop()||''; }
-      // Optional 2nd column: KNEC Assessment No. (only when the tick-box is on, so existing formats are unaffected).
-      if(hasAssessCol && parts.length>=3){ assessNo = parts[1]; parts.splice(1,1); }
-      // A Boy/Girl (or M/F) cell anywhere after the first column is read as the gender.
-      for(let k=1;k<parts.length;k++){ const gg = normGender(parts[k]); if(gg){ gender = gg; parts.splice(k,1); break; } }
-      if(parts.length===1){ name = parts[0]; }
-      else {
-        adm = parts[0];
-        // Name is everything between the admission no. and a trailing phone column (if any),
-        // rejoined with commas so a name that itself contains a comma still survives intact.
-        const nameParts = parts.length>2 ? parts.slice(1,-1) : parts.slice(1);
-        name = nameParts.join(',').trim();
-        parentPhone = parts.length>2 ? parts[parts.length-1].trim() : '';
-      }
-    } else {
-      name = l; // no comma at all → treat the whole line as a name with no admission number
-    }
-    if(!name) return;
-    const holder = adm ? school.students.find(s=>s.adm===adm) : null;
+// Reads one pasted line. Accepts commas, tabs (copied from Excel) or semicolons, with or without
+// admission number, gender and phone. Returns null for blank/heading lines, {bad:true} if there is no name.
+function parseLearnerLine(line, opt){
+  opt = opt || {};
+  let l = String(line||'').replace(/ /g,' ').trim();
+  if(!l) return null;
+  const sep = l.includes('\t') ? '\t' : l.includes(',') ? ',' : l.includes(';') ? ';' : null;
+  if(!sep) l = l.replace(/^\d{1,3}[.)]\s+/,'');          // "1. Jane" numbered lists
+  const parts = (sep ? l.split(sep) : [l]).map(x=>x.trim().replace(/\s+/g,' '));
+  const heads = parts.filter(x=>/^(adm(ission)?( ?no\.?| ?number)?|name|learner( name)?|student( name)?|full name|gender|sex|(parent )?phone( no\.?)?|assessment( no\.?)?)$/i.test(x));
+  if(heads.length>=2) return null;
+  const r = {adm:'', name:'', gender:'', parentPhone:'', assessNo:'', parentName:'', parentId:''};
+  if(opt.parent && parts.length>=4){ r.parentId = (parts.pop()||'').slice(0,20); r.parentName = parts.pop()||''; }
+  if(opt.assess && parts.length>=3){ r.assessNo = parts[1]; parts.splice(1,1); }
+  for(let k=1;k<parts.length;k++){ const gg = normGender(parts[k]); if(gg){ r.gender = gg; parts.splice(k,1); break; } }
+  while(parts.length>1 && !parts[parts.length-1]) parts.pop();
+  const last = parts[parts.length-1];
+  if(parts.length>1 && /^\+?[\d ()-]+$/.test(last) && last.replace(/\D/g,'').length>=9) r.parentPhone = parts.pop();
+  if(parts.length>1 && (!parts[0] || /\d/.test(parts[0]))){
+    r.adm = parts.shift();
+    if(parts.length>1 && /^\+?[\d ()-]+$/.test(parts[parts.length-1])) r.parentPhone = parts.pop();
+  }
+  r.name = parts.filter(Boolean).join(' ');
+  if(!/\p{L}/u.test(r.name)) r.bad = true;
+  return r;
+}
+// Adds the pasted lines to one grade and reports exactly what happened to every line.
+function bulkAddLines(school, classId, text, opt){
+  const res = {added:0, moved:0, skipped:[]};
+  const nextAdm = opt.autoAdm ? makeAdmAllocator(school) : null;
+  const key = n=>String(n||'').toLowerCase().replace(/\s+/g,' ').trim();
+  String(text||'').split(/\r?\n/).forEach(line=>{
+    const r = parseLearnerLine(line, opt); if(!r) return;
+    const skip = why=>res.skipped.push({line:line.trim(), why});
+    if(r.bad) return skip('no learner name found');
+    const holder = r.adm ? school.students.find(s=>s.adm===r.adm) : null;
     if(holder){
-      // Same number AND same name, left without a grade: put that learner back instead of skipping.
-      if(!school.classes.some(c=>c.id===holder.classId) && holder.name.toLowerCase()===name.toLowerCase().replace(/\s+/g,' ')){ holder.classId = classId; moved++; }
-      else skipped.push(adm);
-      return;
+      const hc = school.classes.find(c=>c.id===holder.classId);
+      if(!hc && key(holder.name)===key(r.name)){ holder.classId = classId; res.moved++; return; }
+      return skip(`admission number ${r.adm} already belongs to ${holder.name} (${hc?hc.name:'no grade'})`);
     }
-    if(!adm && nextAdm) adm = nextAdm();
-    if(assessNo && school.students.some(s=>s.assessNo===assessNo)) assessNo = ''; // duplicate assessment no.: still add the learner, just without it
-    { const _rid = takeRetainedId(school, adm); school.students.push({id:_rid||uid('stu_'), adm, assessNo, name, classId, gender, parentPhone, parentName, parentRel:'', parentId, parentPhone2:'', parentPin: genParentPin()}); } added++;
+    const twin = school.students.find(s=>key(s.name)===key(r.name) && (s.classId===classId || !school.classes.some(c=>c.id===s.classId)) && (!r.adm || !s.adm));
+    if(twin){
+      if(twin.classId!==classId){ twin.classId = classId; res.moved++; return; }
+      return skip(`${r.name} is already in this grade`);
+    }
+    let adm = r.adm; if(!adm && nextAdm) adm = nextAdm();
+    let assessNo = r.assessNo; if(assessNo && school.students.some(s=>s.assessNo===assessNo)) assessNo = '';
+    const rid = takeRetainedId(school, adm);
+    school.students.push({id:rid||uid('stu_'), adm, assessNo, name:r.name, classId, gender:r.gender, parentPhone:r.parentPhone, parentName:r.parentName, parentRel:'', parentId:r.parentId, parentPhone2:'', parentPin:genParentPin()});
+    res.added++;
   });
-  saveDB(DB); renderDOS();
-  toast(added+' learners added'+(moved?`, ${moved} put back into this grade`:'')+(skipped.length?`. Skipped ${skipped.length}, admission number already used: ${skipped.slice(0,8).join(', ')}${skipped.length>8?'…':''}`:''), skipped.length?'err':undefined);
+  return res;
+}
+let stuBulkResult = null;   // what the last bulk add did, shown under the paste box
+function bulkResultHTML(school){
+  const r = stuBulkResult; if(!r || r.code!==school.code) return '';
+  return `<div class="msg ${r.added||r.moved?'ok':'err'}"><b>${escapeHtml(r.summary)}</b>${r.skipped.length?`<ul style="margin:4px 0 0 18px;padding:0">${r.skipped.slice(0,50).map(x=>`<li>${escapeHtml(x.line)}: ${escapeHtml(x.why)}</li>`).join('')}</ul><div class="small">The skipped lines are still in the box so you can correct them.</div>`:''}</div>`;
+}
+function bulkSummary(res, grade){
+  if(!res.added && !res.moved) return res.skipped.length ? `Nothing was added to ${grade}. ${res.skipped.length} line(s) skipped.` : 'Nothing to add. Paste one learner per line.';
+  return `${res.added} learner(s) added to ${grade}`+(res.moved?`, ${res.moved} put back into it`:'')+(res.skipped.length?`. ${res.skipped.length} line(s) skipped.`:'.');
+}
+function bulkAddStudents(){
+  const school = currentSchool(), box = qs('#bulkStu'); if(!school || !box) return;
+  const sel = qs('#bulkClass') || qs('#stuClass');
+  const cls = school.classes.find(c=>c.id===(sel?sel.value:''));
+  // The grade may have been deleted (here or on another device) after this screen was drawn.
+  if(!cls){ toast(school.classes.length?'Choose the grade again, then press Add':'Add a grade first, in Grades','err'); if(school.classes.length) renderDOS(); return; }
+  if(!box.value.trim()){ toast('Paste or type the learners first','err'); return; }
+  const res = bulkAddLines(school, cls.id, box.value, {autoAdm:autoAdmChecked('#bulkAutoAdm'), assess:!!(qs('#bulkHasAssess')&&qs('#bulkHasAssess').checked), parent:!!(qs('#bulkHasParent')&&qs('#bulkHasParent').checked)});
+  const summary = bulkSummary(res, cls.name);
+  stuBulkResult = {code:school.code, summary, added:res.added, moved:res.moved, skipped:res.skipped};
+  // Show the grade just filled, with no search or filter hiding the new learners.
+  stuFilterGrade = cls.id; stuSearch = ''; stuFilterGender = ''; stuMissing = '';
+  if(res.added || res.moved) saveDB(DB);
+  box.blur(); renderDOS();
+  const after = qs('#bulkStu'); if(after) after.value = res.skipped.map(x=>x.line).join('\n');
+  toast(summary, res.skipped.length || (!res.added && !res.moved) ? 'err' : undefined);
 }
 /* ============================= ADD LEARNERS FROM A PHOTO (OCR) =============================
    Reads a photo of a printed class list in the browser with Tesseract.js (loaded on first use), finds every
@@ -9268,6 +9312,7 @@ function tplDosMarks(school){
     <div><label>Grade</label><select id="dmClass" onchange="dosRenderExamOptions();dosRenderAreaOptions()">${school.classes.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select></div>
     <div><label>Learning Area</label><select id="dmArea">${areasForClass(school,firstClassId).map(a=>`<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('')}</select></div>
     <div><label>Exam</label><select id="dmExam"></select></div>
+    ${marksSortHTML('loadDosMarksGrid','#dosMarksGridArea')}
   </div>
   <div class="flexbtns"><button onclick="loadDosMarksGrid()">Load Marks Sheet</button></div>
   <details class="no-print" style="border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin:10px 0;background:#fbfcfe"><summary style="cursor:pointer;font-weight:700;color:var(--navy)">📷 Fill marks from a photo of a report form / result slip</summary>
@@ -9292,7 +9337,7 @@ function loadDosMarksGrid(){
   if(!examId){ toast('No exam selected/available','err'); return; }
   const exam = school.exams.find(e=>e.id===examId);
   const max = exam.maxMarksByArea[areaId] ?? 100;
-  const learners = studentsInClass(school, classId);
+  const learners = marksLearners(school, classId);
   school.marks[examId] = school.marks[examId] || {};
   const an = hasAssessNo(learners);
   if(examParts(exam,areaId).length){ qs('#dosMarksGridArea').innerHTML = paperGridHTML(school, exam, classId, areaId, learners, {}); return; }
@@ -9485,6 +9530,7 @@ function renderTeacher(){
     <div><label>Grade</label><select id="tClass" onchange="renderTeacherAreaOptions()">${classOpts}</select></div>
     <div><label>Learning Area</label><select id="tArea"></select></div>
     <div><label>Exam</label><select id="tExam"></select></div>
+    ${marksSortHTML('loadMarksGrid','#marksGridArea')}
   </div>
   <p class="small no-print" id="tExamNote" style="margin:4px 0"></p>
   <div class="flexbtns no-print"><button onclick="loadMarksGrid()">Load Marks Sheet</button></div>
@@ -9734,6 +9780,29 @@ function examMaxLogHTML(school, e){
    Points are turned into a representative mark (the middle of that level's % band, scaled to the paper's
    max) before saving, so every total, mean, position and report keeps working exactly as before. */
 function entryMode(){ return storageGet('marksEntryMode')==='points' ? 'points' : 'marks'; }
+// Order of learners on the marks entry sheet; each phone/computer remembers its own choice.
+function marksSort(){ const v = storageGet('marksSortBy'); return v==='name'||v==='assess' ? v : 'adm'; }
+function setMarksSort(v, reloadFn, areaSel){
+  storageSet('marksSortBy', v);
+  const area = qs(areaSel); if(area && area.innerHTML.trim()){ try{ window[reloadFn](); }catch(e){} }   // redraw an open sheet
+}
+function marksLearners(school, classId){
+  const list = studentsInClass(school, classId), by = marksSort();
+  const txt = v=>String(v==null?'':v).trim();
+  const byName = (a,b)=>txt(a.name).localeCompare(txt(b.name), undefined, {sensitivity:'base'});
+  if(by==='name') return list.sort(byName);
+  if(by==='assess') return list.sort((a,b)=>{
+    const x = txt(a.assessNo), y = txt(b.assessNo);
+    if(x && y) return x.localeCompare(y, undefined, {numeric:true}) || byName(a,b);
+    if(x || y) return x ? -1 : 1;          // learners without a number go last
+    return byName(a,b);
+  });
+  return list;
+}
+function marksSortHTML(reloadFn, areaSel){
+  const cur = marksSort(), o = (v,l)=>`<option value="${v}" ${cur===v?'selected':''}>${l}</option>`;
+  return `<div class="no-print"><label>Sort learners by</label><select onchange="setMarksSort(this.value,'${reloadFn}','${areaSel}')">${o('adm','Admission No.')}${o('name','Name (A–Z)')}${o('assess','Assessment No.')}</select></div>`;
+}
 function setEntryMode(m, reloadFn){ storageSet('marksEntryMode', m==='points'?'points':'marks'); try{ window[reloadFn](); }catch(e){} }
 function pointsBands(school, classId){
   return gradingFor(school, classId).filter(r=>r.points!=='' && r.points!=null && !isNaN(Number(r.points)))
@@ -9787,7 +9856,7 @@ function loadMarksGrid(){
   if(!exam || exam.classId!==classId || teacherDenied(null, classId, areaId)) return;
   if(session.role==='teacher' && examFinishedForTeacher(school, exam)){ toast('This exam has been released — it is no longer open for marks entry','err'); renderTeacherAreaOptions(); qs('#marksGridArea').innerHTML=''; return; }
   const max = exam.maxMarksByArea[areaId] ?? 100;
-  const learners = studentsInClass(school, classId);
+  const learners = marksLearners(school, classId);
   school.marks[examId] = school.marks[examId] || {};
   const closed = isExamClosed(exam);
   const myPending = (exam.editRequests||[]).filter(r=>r.status==='pending' && r.areaId===areaId && r.teacherId===session.userId).length;
@@ -11225,28 +11294,15 @@ function finAddLearner(){
 }
 function finBulkAddLearners(){
   if(!canEdit()){ noEdit(); return; }
-  const school = currentSchool(), classId = qs('#finStuClass')?qs('#finStuClass').value:'';
-  const lines = (qs('#finBulkStu')?qs('#finBulkStu').value:'').split('\n').map(l=>l.trim()).filter(Boolean);
-  if(!classId){ toast('Choose a grade first','err'); return; }
-  let added=0, skipped=0;
-  const nextAdm = autoAdmChecked('#finBulkAutoAdm') ? makeAdmAllocator(school) : null;
-  lines.forEach(l=>{
-    let adm='', name='', parentPhone='', gender='';
-    if(l.includes(',')){
-      const parts = l.split(',').map(x=>x.trim());
-      for(let k=1;k<parts.length;k++){ const gg = normGender(parts[k]); if(gg){ gender = gg; parts.splice(k,1); break; } }
-      if(parts.length===1){ name = parts[0]; }
-      else { adm = parts[0]; name = (parts.length>2 ? parts.slice(1,-1) : parts.slice(1)).join(',').trim(); parentPhone = parts.length>2 ? parts[parts.length-1] : ''; }
-    } else name = l;
-    if(!name) return;
-    if(adm && school.students.some(s=>s.adm===adm)){ skipped++; return; }
-    if(!adm && nextAdm) adm = nextAdm();
-    const rid = takeRetainedId(school, adm);
-    school.students.push({id:rid||uid('stu_'), adm, assessNo:'', name, classId, gender, parentPhone, parentName:'', parentRel:'', parentId:'', parentPhone2:'', parentPin:genParentPin()});
-    added++;
-  });
-  finState.classId = classId; saveDB(DB);
-  toast(added+' learner(s) added'+(skipped?' — '+skipped+' skipped (admission number already exists)':'')); renderFinance();
+  const school = currentSchool(), box = qs('#finBulkStu');
+  const cls = school.classes.find(c=>c.id===(qs('#finStuClass')?qs('#finStuClass').value:''));
+  if(!cls){ toast('Choose a grade first','err'); return; }
+  if(!box || !box.value.trim()){ toast('Paste or type the learners first','err'); return; }
+  const res = bulkAddLines(school, cls.id, box.value, {autoAdm:autoAdmChecked('#finBulkAutoAdm')});
+  finState.classId = cls.id; if(res.added || res.moved) saveDB(DB);
+  box.blur(); renderFinance();
+  const after = qs('#finBulkStu'); if(after) after.value = res.skipped.map(x=>x.line).join('\n');
+  toast(bulkSummary(res, cls.name)+(res.skipped.length?' '+res.skipped.slice(0,3).map(x=>x.why).join('; '):''), res.skipped.length?'err':undefined);
 }
 function finRemoveLearner(id){
   if(!canEdit()){ noEdit(); return; }
