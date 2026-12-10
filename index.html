@@ -1034,7 +1034,7 @@ function saveDB(db, opts){
     // adding a second teacher right after the first), the echo's older timestamp can
     // never be mistaken for newer and silently overwrite this fresher local change.
     const activeSchool = (session && (session.role==='dos'||session.role==='teacher'||session.role==='sadmin')) ? db.schools[session.schoolCode] : null;
-    if(activeSchool) activeSchool._updatedAt = Date.now();
+    if(activeSchool){ activeSchool._updatedAt = Date.now(); reviveDeleted(activeSchool); }
   }
   _dbRef = db; _dbDirty = true;
   if(!_dbTimer) _dbTimer = setTimeout(flushDB, 350);
@@ -1437,7 +1437,7 @@ function scheduleCloudPush(){
   const school = (session && (session.role==='dos'||session.role==='teacher'||session.role==='sadmin')) ? DB.schools[session.schoolCode] : null;
   if(!school || !school.syncConfig || !school.syncConfig.enabled || !fbDb) return;
   clearTimeout(syncState.pushTimer);
-  syncState.pushTimer = setTimeout(()=>{ syncState.pushTimer = 0; runScheduledCloudPush(school); }, 1500);   // a burst of edits goes up as one push
+  syncState.pushTimer = setTimeout(()=>{ syncState.pushTimer = 0; runScheduledCloudPush(DB.schools[school.code] || school); }, 1500);   // a burst of edits goes up as one push
 }
 // A change (e.g. a teacher editing an exam's total marks) is only safe once it has actually reached
 // the cloud — until then it sits behind the 1.5s debounce above, purely in this device's memory/local
@@ -1643,7 +1643,7 @@ async function refreshSchoolFromCloud(code){
   if(local && (local._updatedAt||0) >= (remote._updatedAt||0)) return false; // local already at least as fresh
   const marks = local ? local.marks : {};
   const syncConfig = local ? local.syncConfig : null;
-  DB.schools[code] = ensureSchoolShape(Object.assign({}, remote, {marks: marks||{}, syncConfig, smsCredits: local ? (local.smsCredits||0) : 0}));
+  DB.schools[code] = applyDeleted(ensureSchoolShape(Object.assign({}, remote, {marks: marks||{}, syncConfig, smsCredits: local ? (local.smsCredits||0) : 0})), local);
   saveDB(DB, {skipCloud:true});
   return true;
 }
@@ -1938,9 +1938,39 @@ function dedupeGradeNames(sc){
   });
   return sc;
 }
+/* Deleted grades and learners must STAY deleted. Merging two copies cannot tell "deleted here" from
+   "not received yet" once the app has been reloaded or was offline, so every deletion is written down:
+   school.deleted = {classes:{id:stamp}, students:{id:stamp}}. A positive stamp = deleted at that time,
+   a negative one = brought back at that time (restore point, undo). The latest stamp wins everywhere. */
+const TOMB_KINDS = ['classes','students'];
+function markDeleted(school, kind, ids){
+  const d = school.deleted || (school.deleted = {}), m = d[kind] || (d[kind] = {}), now = Date.now();
+  ids.forEach(id=>{ m[id] = now; });
+}
+function applyDeleted(target, ...others){
+  if(!target) return target;
+  TOMB_KINDS.forEach(kind=>{
+    const all = {};
+    [target, ...others].forEach(sc=>{
+      const m = sc && sc.deleted && sc.deleted[kind]; if(!m) return;
+      Object.keys(m).forEach(id=>{ if(!(id in all) || Math.abs(m[id])>Math.abs(all[id])) all[id] = m[id]; });
+    });
+    if(!Object.keys(all).length) return;
+    (target.deleted || (target.deleted = {}))[kind] = all;
+    if(Array.isArray(target[kind])) target[kind] = target[kind].filter(x=>!(x && all[x.id]>0));
+  });
+  return target;
+}
+// Anything saved on this device that is back in a list (restore point, undo, re-added) is no longer deleted.
+function reviveDeleted(school){
+  TOMB_KINDS.forEach(kind=>{
+    const m = school && school.deleted && school.deleted[kind]; if(!m) return;
+    (school[kind]||[]).forEach(x=>{ if(x && m[x.id]>0) m[x.id] = -Date.now(); });
+  });
+}
 function mergeSchoolData(base, local, remote, remoteNewer){
   const m = merge3(base ? stripForMerge(base) : undefined, stripForMerge(local), stripForMerge(remote), remoteNewer);
-  return dedupeGradeNames(JSON.parse(JSON.stringify(m||{})));
+  return dedupeGradeNames(applyDeleted(JSON.parse(JSON.stringify(m||{})), local, remote));
 }
 /* Exam approval helpers ---------------------------------------------------------- */
 function touchExam(e){ e.stateAt = Date.now(); }
@@ -2036,7 +2066,7 @@ function mergeDataFromCloud(code, remote){
   if(!remote){ syncState.dataReady = true; return; }
   const local = DB.schools[code];
   if(!local){
-    DB.schools[code] = ensureSchoolShape(Object.assign({}, remote, {marks:{}, smsCredits:0}));
+    DB.schools[code] = applyDeleted(ensureSchoolShape(Object.assign({}, remote, {marks:{}, smsCredits:0})));
     syncBase[code] = JSON.parse(JSON.stringify(stripForMerge(remote))); syncState.baseStamp[code] = remote._updatedAt;
     saveDB(DB, {skipCloud:true});
     syncState.dataReady = true; enforceAccessForActiveSession(code); return;
@@ -2077,6 +2107,7 @@ function mergeDataFromCloud(code, remote){
       }
     });
   }
+  applyDeleted(next, local, remote);
   if((local.students||[]).length > (next.students||[]).length){
     try{ takeSnapshot('Before cloud update removed learners', {code, force:true, kind:'cloudshrink'}); toast('Another device removed some learners. A restore point was saved first - use Undo > Restore points to bring them back.'); }catch(e){}
   }
@@ -2156,7 +2187,10 @@ async function bootstrapFromCloudIfNeeded(code, config){
     if(remote){
       const localTime = local ? (local._updatedAt||0) : -1;
       if(!local || (remote._updatedAt||0) >= localTime){
-        DB.schools[code] = ensureSchoolShape(Object.assign({}, remote, {marks: buildMarks(localMarks), syncConfig:{enabled:true, config}, smsCredits: local ? (local.smsCredits||0) : 0}));
+        const got = ensureSchoolShape(Object.assign({}, remote, {marks: buildMarks(localMarks), syncConfig:{enabled:true, config}, smsCredits: local ? (local.smsCredits||0) : 0}));
+        const had = got.classes.length + got.students.length;
+        DB.schools[code] = applyDeleted(got, local);
+        if(got.classes.length + got.students.length < had) got._updatedAt = (remote._updatedAt||0) + 1;   // makes the sync send the deletion up
       } else {
         local.marks = buildMarks(localMarks);
         ensureSchoolShape(local);
@@ -2335,7 +2369,9 @@ function mergeAdminDataFromCloud(remote){
   const localTime = (DB.adminSync && DB.adminSync.lastSyncedAt) || 0;
   const remoteTime = remote._updatedAt || 0;
   if(remoteTime > localTime){
+    const mine = DB.schools || {};
     DB.schools = remote.schools || {};
+    Object.keys(DB.schools).forEach(c=>applyDeleted(DB.schools[c], mine[c]));
     if(remote.settings) DB.settings = remote.settings;
     DB.adminSync.lastSyncedAt = remoteTime;
     saveDB(DB, {skipCloud:true});
@@ -6499,8 +6535,20 @@ function delClass(id){
   const nEx = _s.exams.filter(e=>e.classId===id).length, nLr = _s.students.filter(x=>x.classId===id).length;
   // Exams point at their grade, so deleting one with exams would leave broken sheets and reports.
   if(nEx){ toast(`This grade has ${nEx} exam(s) — delete them first in Saved Exam History`,'err'); return; }
-  if(!confirm(nLr ? `Delete this grade? Its ${nLr} learner(s) will remain unassigned until you move them to a grade.` : 'Delete this grade?')) return;
-  const s = currentSchool(); s.classes = s.classes.filter(c=>c.id!==id); delete s.classTeachers[id]; saveDB(DB); renderDOS();
+  const g = _s.classes.find(c=>c.id===id); if(!g) return;
+  if(!confirm(`Delete ${g.name}?`)) return;
+  const withLearners = nLr>0 && confirm(`${g.name} has ${nLr} learner(s). Delete them too?\n\nOK = delete the learners as well (Finance keeps their fee records).\nCancel = keep the learners without a grade, so you can move them later.`);
+  const s = currentSchool();
+  if(withLearners){
+    const gone = s.students.filter(x=>x.classId===id);
+    if(!Array.isArray(s.finRetained)) s.finRetained = [];
+    gone.forEach(x=>{ if(!s.finRetained.some(r=>r.id===x.id)) s.finRetained.push(Object.assign({}, x, {removedByDosAt: Date.now()})); });
+    markDeleted(s, 'students', gone.map(x=>x.id));
+    s.students = s.students.filter(x=>x.classId!==id);
+  }
+  markDeleted(s, 'classes', [id]);
+  s.classes = s.classes.filter(c=>c.id!==id); delete (s.classTeachers||{})[id]; saveDB(DB); renderDOS();
+  toast(`${g.name} deleted${withLearners?` with ${nLr} learner(s)`:''}`);
 }
 function setClassTeacher(id,val){ const s=currentSchool(); if(!s.classTeachers) s.classTeachers={}; s.classTeachers[id]=val; saveDB(DB); }
 
@@ -7123,7 +7171,15 @@ function addStudent(){
   const school = currentSchool();
   // Uniqueness only matters when an admission number was actually given — multiple
   // learners are allowed to have no admission number at the same time.
-  if(adm0 && school.students.some(s=>s.adm===adm0)){ toast('Admission number already exists','err'); return; }
+  const holder = adm0 ? school.students.find(s=>s.adm===adm0) : null;
+  if(holder){
+    const hc = school.classes.find(c=>c.id===holder.classId), to = school.classes.find(c=>c.id===classId);
+    if(hc){ toast(`Admission number ${adm0} already belongs to ${holder.name} (${hc.name})`,'err'); return; }
+    if(to && confirm(`Admission number ${adm0} belongs to ${holder.name}, who has no grade (their grade was deleted).\n\nMove ${holder.name} into ${to.name}?`)){
+      holder.classId = classId; saveDB(DB); renderDOS(); toast(`${holder.name} moved to ${to.name}`);
+    }
+    return;
+  }
   if(assessNo && school.students.some(s=>s.assessNo===assessNo)){ toast('Assessment number already exists','err'); return; }
   let adm = adm0;
   if(!adm && autoAdmChecked('#stuAutoAdm')) adm = makeAdmAllocator(school)();
@@ -7199,7 +7255,7 @@ function bulkAddStudents(){
   const lines = qs('#bulkStu').value.split('\n').map(l=>l.trim()).filter(Boolean);
   const hasAssessCol = !!(qs('#bulkHasAssess') && qs('#bulkHasAssess').checked);
   const hasParentCol = !!(qs('#bulkHasParent') && qs('#bulkHasParent').checked);
-  let added=0;
+  let added=0, moved=0; const skipped=[];
   const autoAdm = autoAdmChecked('#bulkAutoAdm'), nextAdm = autoAdm ? makeAdmAllocator(school) : null;
   lines.forEach(l=>{
     let adm='', name='', parentPhone='', gender='', assessNo='', parentName='', parentId='';
@@ -7224,12 +7280,19 @@ function bulkAddStudents(){
       name = l; // no comma at all → treat the whole line as a name with no admission number
     }
     if(!name) return;
-    if(adm && school.students.some(s=>s.adm===adm)) return; // skip duplicate admission numbers
+    const holder = adm ? school.students.find(s=>s.adm===adm) : null;
+    if(holder){
+      // Same number AND same name, left without a grade: put that learner back instead of skipping.
+      if(!school.classes.some(c=>c.id===holder.classId) && holder.name.toLowerCase()===name.toLowerCase().replace(/\s+/g,' ')){ holder.classId = classId; moved++; }
+      else skipped.push(adm);
+      return;
+    }
     if(!adm && nextAdm) adm = nextAdm();
     if(assessNo && school.students.some(s=>s.assessNo===assessNo)) assessNo = ''; // duplicate assessment no.: still add the learner, just without it
     { const _rid = takeRetainedId(school, adm); school.students.push({id:_rid||uid('stu_'), adm, assessNo, name, classId, gender, parentPhone, parentName, parentRel:'', parentId, parentPhone2:'', parentPin: genParentPin()}); } added++;
   });
-  saveDB(DB); toast(added+' learners added'); renderDOS();
+  saveDB(DB); renderDOS();
+  toast(added+' learners added'+(moved?`, ${moved} put back into this grade`:'')+(skipped.length?`. Skipped ${skipped.length}, admission number already used: ${skipped.slice(0,8).join(', ')}${skipped.length>8?'…':''}`:''), skipped.length?'err':undefined);
 }
 /* ============================= ADD LEARNERS FROM A PHOTO (OCR) =============================
    Reads a photo of a printed class list in the browser with Tesseract.js (loaded on first use), finds every
@@ -7553,6 +7616,7 @@ function delStudent(id){
   const school = currentSchool(); const gone = school.students.find(s=>s.id===id);
   // Finance keeps the learner (fees, balances, receipts) until Finance removes them itself.
   if(gone){ if(!Array.isArray(school.finRetained)) school.finRetained = []; if(!school.finRetained.some(x=>x.id===id)) school.finRetained.push(Object.assign({}, gone, {removedByDosAt: Date.now()})); }
+  markDeleted(school, 'students', [id]);
   school.students = school.students.filter(s=>s.id!==id); saveDB(DB); toast('Learner removed. Finance still keeps their fee records.'); renderDOS();
 }
 
@@ -11620,8 +11684,11 @@ function migUndo(id){
   Object.keys(last.prev.structure).forEach(ft=>{ const p = last.prev.structure[ft]; if(p) school.feeStructure[ft] = p; else delete school.feeStructure[ft]; });
   c.feeTerms.forEach(ft=>{ school.feeTerms = school.feeTerms.filter(t=>t.id!==ft); delete school.fees[ft]; delete school.feeStructure[ft]; delete school.feePublish[ft]; });
   Object.keys(last.prev.students).forEach(sid=>{ const i = school.students.findIndex(s=>s.id===sid); if(i>=0) school.students[i] = last.prev.students[sid]; });
+  markDeleted(school, 'students', c.students);
   school.students = school.students.filter(s=>!c.students.includes(s.id));
-  school.classes = school.classes.filter(k=>!c.classes.includes(k.id) || school.students.some(s=>s.classId===k.id) || school.exams.some(e=>e.classId===k.id));
+  const dropped = school.classes.filter(k=>c.classes.includes(k.id) && !school.students.some(s=>s.classId===k.id) && !school.exams.some(e=>e.classId===k.id)).map(k=>k.id);
+  markDeleted(school, 'classes', dropped);
+  school.classes = school.classes.filter(k=>!dropped.includes(k.id));
   (last.unhid||[]).forEach(sid=>{ school.finHidden[sid] = true; });
   last.undone = true; saveDB(DB); toast('Import undone'); renderFinance();
 }
@@ -14978,6 +15045,7 @@ async function rpRestoreSetup(id){
   let snap; try{ snap = JSON.parse(rec.json); }catch(e){ toast('That restore point could not be read','err'); return; }
   await takeSnapshot('Before restoring an earlier copy', {force:true, kind:'rp'});
   const next = Object.assign({}, snap); RESTORE_KEEP.forEach(k=>{ if(school[k]!==undefined) next[k] = school[k]; else delete next[k]; });
+  if(school.deleted) next.deleted = JSON.parse(JSON.stringify(school.deleted));
   next._updatedAt = Date.now() + 1;
   DB.schools[school.code] = ensureSchoolShape(next);
   saveDB(DB); closeRestorePoints(); toast('✅ Restored to '+new Date(rec.ts).toLocaleString()); try{ route(); }catch(e){}
