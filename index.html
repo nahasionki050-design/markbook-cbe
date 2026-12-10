@@ -1826,7 +1826,7 @@ function softRefreshMarksGrid(containerSel, readSelection, fullReloadFn){
     if(document.activeElement===input) return; // never touch the cell someone is actively typing into
     const sid = input.dataset.sid;
     const score = (marksForExam[sid]||{})[areaId];
-    const newVal = score==null ? '' : String(score);
+    const newVal = String(input.dataset.mode==='points' ? markToPoints(school, classId, score, max) : (score==null ? '' : score));
     if(input.value === newVal) return; // already showing the current value — leave it alone
     input.value = newVal;
     const pctCell = container.querySelector('.pctCell-'+sid);
@@ -8837,12 +8837,13 @@ function loadDosMarksGrid(){
   if(examParts(exam,areaId).length){ qs('#dosMarksGridArea').innerHTML = paperGridHTML(school, exam, classId, areaId, learners, {}); return; }
   qs('#dosMarksGridArea').innerHTML = `
   <p class="small">Max marks for this learning area in this exam: <b>${max}</b> (editable by DOS in the Exams tab)</p>
-  <table><tr><th>Adm No.</th>${assessTh(an)}<th>Name</th><th>Score (out of ${max})</th><th>%</th><th>Level</th></tr>
+  ${entryModeHTML(school, classId, max, 'loadDosMarksGrid')}
+  <table><tr><th>Adm No.</th>${assessTh(an)}<th>Name</th><th>${scoreHeader(school, classId, max)}</th><th>%</th><th>Level</th></tr>
   ${learners.map(s=>{
     if(!takesArea(school,s.id,areaId)) return `<tr style="background:#f1f3f6"><td>${s.adm?escapeHtml(s.adm):'?'}</td>${assessTd(s,hasAssessNo(learners))}<td>${escapeHtml(s.name)}</td><td colspan="3" class="small"><i>Not taking this learning area</i></td></tr>`;
     const score = (school.marks[examId][s.id]||{})[areaId];
     return `<tr><td>${s.adm?escapeHtml(s.adm):'<span class="small">—</span>'}</td>${assessTd(s,an)}<td>${escapeHtml(s.name)}</td>
-    <td><input type="number" min="0" max="${max}" value="${score??''}" data-sid="${s.id}" class="markInput" onchange="saveMark('${examId}','${areaId}',this)"></td>
+    <td><input ${markInputAttrs(school,classId,max)} value="${markInputVal(school,classId,score,max)}" data-sid="${s.id}" class="markInput" onchange="saveMark('${examId}','${areaId}',this)"></td>
     <td class="pctCell-${s.id}">${score!=null?pctOf(score,max).toFixed(1)+'%':'-'}</td>
     <td class="lvlCell-${s.id}">${score!=null?levelBadge(school,pctOf(score,max),classId):'-'}</td></tr>`;
   }).join('') || `<tr><td colspan="${5+(an?1:0)}" class="small">No learners in this grade.</td></tr>`}
@@ -9266,6 +9267,55 @@ function examMaxLogHTML(school, e){
   const log = (e.maxLog||[]).slice().reverse(); if(!log.length) return '';
   return `<details style="margin:0 0 10px"><summary class="small" style="cursor:pointer">🕘 Total-marks changes (${log.length})</summary><table style="margin-top:6px"><tr><th>When</th><th>Learning area</th><th>Changed by</th><th>From → To</th></tr>${log.map(l=>{ const a = areasForClass(school,e.classId).find(x=>x.id===l.areaId); return `<tr><td>${new Date(l.at).toLocaleString()}</td><td>${escapeHtml(a?a.name:l.areaId)}</td><td>${escapeHtml(l.by||'')}</td><td>${l.from} → <b>${l.to}</b></td></tr>`; }).join('')}</table></details>`;
 }
+/* ---- Marks entry mode: "marks" (raw score out of max) or "points" (the level's points, e.g. 8 = EE1) ----
+   Points are turned into a representative mark (the middle of that level's % band, scaled to the paper's
+   max) before saving, so every total, mean, position and report keeps working exactly as before. */
+function entryMode(){ return storageGet('marksEntryMode')==='points' ? 'points' : 'marks'; }
+function setEntryMode(m, reloadFn){ storageSet('marksEntryMode', m==='points'?'points':'marks'); try{ window[reloadFn](); }catch(e){} }
+function pointsBands(school, classId){
+  return gradingFor(school, classId).filter(r=>r.points!=='' && r.points!=null && !isNaN(Number(r.points)))
+    .slice().sort((a,b)=>Number(b.points)-Number(a.points));
+}
+function pointsToMark(school, classId, pts, max){
+  const band = pointsBands(school, classId).find(r=>Number(r.points)===Number(pts));
+  if(!band) return null;
+  const lo = Number(band.min), hi = Number(band.max);
+  const tryPct = [ (lo+hi)/2, Math.ceil((lo+hi)/2), lo, hi ];
+  for(const pc of tryPct){
+    const mk = Math.round(pc*max/100*10)/10;
+    if(gradeFor(school, pctOf(mk,max), classId) === band) return mk;
+  }
+  return Math.round(lo*max/100*10)/10;
+}
+function markToPoints(school, classId, score, max){
+  if(score==null || score==='') return '';
+  const g = gradeFor(school, pctOf(score,max), classId);
+  return (g && g.points!=null && g.points!=='') ? Number(g.points) : '';
+}
+function markInputVal(school, classId, score, max){
+  if(score==null || score==='') return '';
+  return entryMode()==='points' ? markToPoints(school, classId, score, max) : score;
+}
+function markInputAttrs(school, classId, max){
+  if(entryMode()!=='points') return `type="number" min="0" max="${max}" data-mode="marks"`;
+  const b = pointsBands(school, classId), lo = b.length?Number(b[b.length-1].points):0, hi = b.length?Number(b[0].points):0;
+  return `type="number" min="${lo}" max="${hi}" step="1" data-mode="points"`;
+}
+function entryModeHTML(school, classId, max, reloadFn){
+  const pts = entryMode()==='points', b = pointsBands(school, classId);
+  const key = b.map(r=>`<b>${escapeHtml(String(r.points))}</b> = ${escapeHtml(r.level)}`).join(', ');
+  return `<div class="no-print" style="margin:6px 0 10px;padding:8px 10px;border:1px solid var(--border);border-radius:9px">
+    <span class="small" style="margin-right:8px">Enter marks using:</span>
+    <label style="display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-weight:normal"><input type="radio" name="entryMode_${reloadFn}" ${pts?'':'checked'} onchange="setEntryMode('marks','${reloadFn}')" style="width:auto"> Marks scored (out of ${max})</label>
+    <label style="display:inline-flex;align-items:center;gap:4px;font-weight:normal"><input type="radio" name="entryMode_${reloadFn}" ${pts?'checked':''} onchange="setEntryMode('points','${reloadFn}')" style="width:auto"> Points scored</label>
+    ${pts ? `<div class="small" style="margin-top:6px">${b.length?`Points key: ${key}. Each point is saved as the mid-mark of its level, so the % shown is that level's middle.`:'This grading table has no points set — add points in the Grading tab to use this option.'}</div>` : ''}
+  </div>`;
+}
+function scoreHeader(school, classId, max){
+  if(entryMode()!=='points') return `Score (out of ${max})`;
+  const b = pointsBands(school, classId);
+  return b.length ? `Points (${b[b.length-1].points}–${b[0].points})` : 'Points';
+}
 function loadMarksGrid(){
   const school = currentSchool();
   const classId = qs('#tClass').value, areaId = qs('#tArea').value, examId = qs('#tExam').value;
@@ -9283,13 +9333,14 @@ function loadMarksGrid(){
   qs('#marksGridArea').innerHTML = `
   ${teacherMaxEditorHTML(school, exam, areaId, max)}
   ${closed ? `<div class="msg err no-print">🔒 Entry is closed for this exam. Any change you make below is sent to the DOS as a request and only applies once approved.${myPending?` You have ${myPending} request(s) awaiting approval for this learning area.`:''}</div>` : ''}
+  ${entryModeHTML(school, classId, max, 'loadMarksGrid')}
   <div class="print-only-block">
-  <table><tr><th>Adm No.</th>${assessTh(hasAssessNo(learners))}<th>Name</th><th>Score (out of ${max})</th><th>%</th><th>Level</th></tr>
+  <table><tr><th>Adm No.</th>${assessTh(hasAssessNo(learners))}<th>Name</th><th>${scoreHeader(school, classId, max)}</th><th>%</th><th>Level</th></tr>
   ${learners.map(s=>{
     if(!takesArea(school,s.id,areaId)) return `<tr style="background:#f1f3f6"><td>${s.adm?escapeHtml(s.adm):'?'}</td>${assessTd(s,hasAssessNo(learners))}<td>${escapeHtml(s.name)}</td><td colspan="3" class="small"><i>Not taking this learning area</i></td></tr>`;
     const score = (school.marks[examId][s.id]||{})[areaId];
     return `<tr><td>${s.adm?escapeHtml(s.adm):'<span class="small">—</span>'}</td>${assessTd(s,hasAssessNo(learners))}<td>${escapeHtml(s.name)}</td>
-    <td><input type="number" min="0" max="${max}" value="${score??''}" data-sid="${s.id}" class="markInput" onchange="saveMark('${examId}','${areaId}',this)">${myPend[s.id]!=null?`<div class="reqTag small">⏳ ${myPend[s.id]} awaiting approval</div>`:''}</td>
+    <td><input ${markInputAttrs(school,classId,max)} value="${markInputVal(school,classId,score,max)}" data-sid="${s.id}" class="markInput" onchange="saveMark('${examId}','${areaId}',this)">${myPend[s.id]!=null?`<div class="reqTag small">⏳ ${myPend[s.id]} awaiting approval</div>`:''}</td>
     <td class="pctCell-${s.id}">${score!=null?pctOf(score,max).toFixed(1)+'%':'-'}</td>
     <td class="lvlCell-${s.id}">${score!=null?levelBadge(school,pctOf(score,max),classId):'-'}</td></tr>`;
   }).join('') || `<tr><td colspan="${5+(hasAssessNo(learners)?1:0)}" class="small">No learners in this grade.</td></tr>`}
@@ -9317,8 +9368,10 @@ function saveMark(examId,areaId,input){
   const sid = input.dataset.sid; const max = exam.maxMarksByArea[areaId] ?? 100;
   if(!takesArea(school,sid,areaId)){ input.value=''; toast('This learner is marked as not taking this learning area','err'); return; }
   // A teacher can only save marks for a class + learning area assigned to them.
+  const ptsMode = input.dataset.mode==='points';
+  const showVal = v => { input.value = ptsMode ? markToPoints(school, exam.classId, v, max) : (v ?? ''); };
   if(session.role==='teacher' && teacherDenied(null, exam.classId, areaId)){
-    input.value = ((school.marks[examId]||{})[sid]||{})[areaId] ?? '';
+    showVal(((school.marks[examId]||{})[sid]||{})[areaId]);
     return;
   }
   // An emptied box means "no mark yet" — not a score of 0 (Enter-driven entry makes backspacing a box common).
@@ -9332,14 +9385,28 @@ function saveMark(examId,areaId,input){
     return;
   }
   let val = Number(input.value);
-  if(val>max){ val=max; input.value=max; toast('Score capped at max marks','err'); }
-  if(val<0){ val=0; input.value=0; }
+  if(ptsMode){
+    // Points entry: e.g. 8 -> EE1. Converted to the middle mark of that level's band before saving.
+    const mk = pointsToMark(school, exam.classId, val, max);
+    if(mk==null){
+      const valid = pointsBands(school, exam.classId).map(r=>r.points).join(', ');
+      showVal(((school.marks[examId]||{})[sid]||{})[areaId]);
+      toast(valid ? `No level has ${input.value} points. Use one of: ${valid}` : 'This grading table has no points set','err');
+      return;
+    }
+    // Keep an exact mark that already sits in this same level rather than replacing it with the mid-mark.
+    const prior = ((school.marks[examId]||{})[sid]||{})[areaId];
+    val = (prior!=null && markToPoints(school, exam.classId, prior, max)===val) ? prior : mk;
+  } else {
+    if(val>max){ val=max; input.value=max; toast('Score capped at max marks','err'); }
+    if(val<0){ val=0; input.value=0; }
+  }
   // A teacher (not DOS) editing an exam whose entry period is closed can't save
   // directly — the change queues as a pending edit request for the DOS to approve
   // or reject. The DOS can always edit directly, closed or not.
   if(session.role==='teacher' && isExamClosed(exam)){
     const priorVal = ((school.marks[examId][sid]||{})[areaId]);
-    input.value = priorVal ?? '';
+    showVal(priorVal);
     const t = school.teachers.find(x=>x.id===session.userId);
     exam.editRequests = exam.editRequests || [];
     const samePending = exam.editRequests.find(r=>r.status==='pending' && r.teacherId===t.id && r.sid===sid && r.areaId===areaId);
