@@ -7091,9 +7091,9 @@ Amina Hassan"></textarea>
   <div class="flexbtns"><button onclick="bulkAddStudents()">Add Bulk to Selected Grade</button></div><div id="bulkResult">${bulkResultHTML(school)}</div></details>
 
   <details class="stu-box"><summary>📷 Add learners from a photo of a class list</summary>
-  <p class="small">Take a clear photo of a printed list (e.g. the KNEC registration list) or pick one from the gallery. The app reads the <b>Assessment No.</b>, <b>Name</b> and <b>Gender</b> of every row, plus the <b>religious subject</b> (CRE/IRE/HRE) and <b>KIS/KSL</b> where the list has them. You check and correct everything before anything is saved. Reading needs an internet connection the first time.</p>
+  <p class="small">Take a clear photo of a printed list (e.g. the KNEC registration list) or pick one from the gallery. Works with KNEC registration lists, typed school lists and neat handwriting. From every row the app picks the <b>Admission No.</b>, <b>Assessment No.</b>, <b>Name</b>, <b>Gender</b> (M/F, Male/Female, Boy/Girl), <b>parent phone</b> and <b>parent name</b>, plus the <b>religious subject</b> (CRE/IRE/HRE) and <b>KIS/KSL</b> where the list has them. Row numbers (1, 2, 3…) and column headings are ignored, learners already in the school (same Assessment No. or Adm No.) are skipped, and learners sharing the same name are allowed but flagged so you can confirm. You check and correct everything before anything is saved. Reading needs an internet connection the first time.</p>
   <p class="small">For best results: lay the page flat, fill the screen with the table, good light, no shadow. Several photos (pages) can be added one after another.</p>
-  <div class="row"><div><label>Grade to add them to</label><select id="ocrClass">${school.classes.map(c=>`<option value="${c.id}" ${c.id===stuFilterGrade?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></div>
+  <div class="row"><div><label>Grade to add them to</label><select id="ocrClass" onchange="ocrRender()">${school.classes.map(c=>`<option value="${c.id}" ${c.id===stuFilterGrade?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></div>
   <div><label>Photo of the list</label><input type="file" accept="image/*" multiple onchange="ocrPickPhotos(this)"></div></div>
   ${autoAdmBoxHTML('ocrAutoAdm','<b>Assign admission numbers automatically</b> to the learners added from the photo (untick to leave them blank).')}
   <p class="small" id="ocrMsg"></p><div id="ocrReview"></div></details>
@@ -7394,29 +7394,46 @@ function ocrPrepImage(file){
   });
 }
 function ocrTitle(n){ return n.toLowerCase().replace(/(^|[\s'-])([a-z])/g,(m,a,b)=>a+b.toUpperCase()); }
+// Reads any class list line by line — KNEC registration lists, typed school lists or neat handwriting.
+// From each row it picks: Assessment No. (letter + 9 digits), Admission No., learner name, gender,
+// parent/guardian name, parent phone, religious subject (CRE/IRE/HRE) and KIS/KSL. A first column that
+// simply counts 1, 2, 3… is recognised as a row number, not an admission number. Header lines are skipped.
 function ocrParse(text){
-  const rows = [], fixD = d => d.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1').replace(/S/g,'5').replace(/B/g,'8');
-  const re = /(?:^|[^A-Za-z0-9])([A-Z8])\s?([0-9OoIlSB]{9})(?![0-9])/g, hits = [];
-  let m; while((m = re.exec(text))){ hits.push({i:m.index, end:re.lastIndex, L:m[1], D:m[2]}); }
-  hits.forEach((h,k)=>{
-    const L = h.L==='8' ? 'B' : h.L, assessNo = L + fixD(h.D);
-    const seg = text.slice(h.end, k+1<hits.length ? hits[k+1].i : text.length).split('\n')[0];
-    const toks = seg.replace(/[^A-Za-z'\- ]+/g,' ').split(/\s+/).filter(Boolean);
-    const name = [], up = t => t.toUpperCase().replace(/[^A-Z]/g,'');
-    let gender = '', i = 0;
-    for(; i<toks.length; i++){
-      const u = up(toks[i]);
-      if(u==='M' || u==='F'){ gender = u; i++; break; }
-      if(/^(NONE|NO|YES|KIS|KSL|CRE|IRE|HRE|MALE|FEMALE)$/.test(u)){ break; }
-      if(u.length>1) name.push(toks[i]);
-    }
-    const rest = toks.slice(i).map(up);
-    const rel = rest.find(t=>/^(CRE|IRE|HRE)$/.test(t)) || '';
-    const lang = rest.find(t=>/^(KIS|KSL)$/.test(t)) || '';
-    rows.push({on:true, assessNo, name: ocrTitle(name.join(' ').replace(/^[-']+|[-']+$/g,'')), gender, rel, lang});
+  const fixD = d => d.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1').replace(/S/g,'5').replace(/B/g,'8');
+  const HDR = /\b(name|names|adm|admission|gender|sex|assessment|upi|parent|guardian|phone|contact|class|grade|no\.?|s\/no|religion)\b/i;
+  const KEY = /^(NONE|NO|YES|KIS|KSL|CRE|IRE|HRE|MALE|FEMALE|BOY|GIRL|M|F|MR|MRS|MS|DR)$/;
+  const lines = String(text||'').split('\n').map(l=>l.replace(/[|\[\]{}_=~"“”]+/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+  const raw = [];
+  lines.forEach(line=>{
+    let t = ' '+line+' ', assessNo='', phone='', gender='';
+    const am = t.match(/[^A-Za-z0-9]([A-Z8])\s?([0-9OoIlSB]{9})(?![0-9])/);
+    if(am){ assessNo = (am[1]==='8'?'B':am[1])+fixD(am[2]); t = t.replace(am[0],' '); }
+    const pm = t.match(/(?:\+?254|0)\s?[71]\d{2}[\s-]?\d{3}[\s-]?\d{3}/);
+    if(pm){ phone = pm[0].replace(/[^\d+]/g,''); if(phone.startsWith('254')) phone='+'+phone; t = t.replace(pm[0],' '); }
+    const lead = t.trim().match(/^(\d{1,6})[.)]?\s+(?:(\d{1,6})\b)?/);
+    const toks = t.replace(/[^A-Za-z'\- ]+/g,' ').split(/\s+/).filter(Boolean), up = x=>x.toUpperCase().replace(/[^A-Z]/g,'');
+    const name=[], parent=[]; let after=false;
+    toks.forEach(w=>{
+      const u = up(w);
+      if(/^(M|MALE|BOY)$/.test(u) && !gender){ gender='M'; after=true; return; }
+      if(/^(F|FEMALE|GIRL)$/.test(u) && !gender){ gender='F'; after=true; return; }
+      if(KEY.test(u) || u.length<2) return;
+      (after?parent:name).push(w);
+    });
+    const rest = toks.map(up), rel = rest.find(x=>/^(CRE|IRE|HRE)$/.test(x))||'', lang = rest.find(x=>/^(KIS|KSL)$/.test(x))||'';
+    if(name.length<2 && !assessNo) return;                       // a learner needs at least two names (or an assessment no.)
+    if(!assessNo && !phone && (line.match(new RegExp(HDR.source,'gi'))||[]).length>=2) return; // column headings
+    raw.push({assessNo, n1: lead?+lead[1]:null, n2: lead&&lead[2]?+lead[2]:null, name, parent, gender, phone, rel, lang});
   });
-  return rows;
+  // Is the first number a running row count (1,2,3…)? Then the admission number is the second number.
+  const firsts = raw.map(r=>r.n1).filter(v=>v!=null);
+  const serial = firsts.length>=3 && firsts.filter((v,i)=>i>0 && v===firsts[i-1]+1).length >= (firsts.length-1)*0.6;
+  return raw.map(r=>({on:true, assessNo:r.assessNo, adm: String((serial?r.n2:r.n1)??''),
+    name: ocrTitle(r.name.slice(0,4).join(' ').replace(/^[-']+|[-']+$/g,'')),
+    parentName: r.parent.length>=2 ? ocrTitle(r.parent.slice(0,3).join(' ')) : '',
+    gender:r.gender, parentPhone:r.phone, rel:r.rel, lang:r.lang}));
 }
+const ocrKey = n => String(n||'').toLowerCase().replace(/[^a-z]/g,'').split('').sort().join('');
 async function ocrPickPhotos(input){
   const files = Array.from(input.files||[]); input.value = '';
   if(!files.length) return;
@@ -7433,9 +7450,9 @@ async function ocrPickPhotos(input){
       const canvas = await ocrPrepImage(files[f]);
       const {data} = await worker.recognize(canvas);
       const rows = ocrParse(data.text||'');
-      rows.forEach(r=>{ if(!OCR_ROWS.some(x=>x.assessNo===r.assessNo)){ OCR_ROWS.push(r); found++; } });
+      rows.forEach(r=>{ if(!OCR_ROWS.some(x=>(r.assessNo && x.assessNo===r.assessNo) || (r.adm && x.adm===r.adm))){ OCR_ROWS.push(r); found++; } });
     }
-    say(found ? `✅ Found ${found} learner(s). Check every row below, correct anything misread, then tap <b>Add</b>.` : '⚠ No assessment numbers could be read. Retake the photo closer, flat and in good light.');
+    say(found ? `✅ Found ${found} learner(s). Check every row below, correct anything misread, then tap <b>Add</b>.` : '⚠ No learners could be read. Retake the photo closer, flat and in good light, or add the rows by hand.');
   }catch(e){ console.error(e); say('<b style="color:#9c2c2c">Reading failed: '+escapeHtml(e.message||String(e))+'</b>'); }
   finally{ try{ if(worker) await worker.terminate(); }catch(e){} }
   ocrRender();
@@ -7444,21 +7461,34 @@ function ocrRender(){
   const host = qs('#ocrReview'); if(!host) return;
   const school = currentSchool();
   if(!OCR_ROWS.length){ host.innerHTML=''; return; }
-  OCR_ROWS.forEach(r=>{ r.dup = !!(r.assessNo && school.students.some(s=>s.assessNo===r.assessNo)); if(r.dup && r.on===true && !r.touched) r.on=false; });
+  const cid = qs('#ocrClass') ? qs('#ocrClass').value : '';
+  OCR_ROWS.forEach((r,i)=>{
+    const d = school.students.find(s=>(r.assessNo && s.assessNo===r.assessNo) || (r.adm && String(s.adm)===r.adm));
+    r.dup = !!d; r.dupWhy = !d?'':(r.assessNo && d.assessNo===r.assessNo)?'Assessment No. already used by '+d.name:'Adm No. already used by '+d.name;
+    // Same name is allowed (two learners can share a name). Warn only when nothing else tells them apart.
+    const twinS = !d && r.name && !r.assessNo && !r.adm && school.students.find(s=>s.classId===cid && ocrKey(s.name)===ocrKey(r.name));
+    const twinR = r.name && OCR_ROWS.findIndex((x,j)=>j!==i && ocrKey(x.name)===ocrKey(r.name));
+    r.warn = twinS ? 'Same name as a learner already in this grade'+(twinS.adm?' (Adm '+twinS.adm+')':'')+' — keep ticked only if this is a different learner'
+      : (twinR!=null && twinR>-1) ? 'Same name as row '+(twinR+1)+' — fine if they are two different learners' : '';
+    if(r.dup && r.on===true && !r.touched) r.on=false; });
+  const showParent = school.parentDetails!==false;
   const opt = (v,list)=>list.map(x=>`<option value="${x}" ${v===x?'selected':''}>${x||'—'}</option>`).join('');
   const sel = OCR_ROWS.filter(r=>r.on && !r.dup && r.name).length;
-  host.innerHTML = `<div class="ttw" style="overflow-x:auto"><table><tr><th>Add</th><th>#</th><th>Assessment No.</th><th>Full Name</th><th>Gender</th><th>Religious</th><th>KIS/KSL</th><th></th></tr>
+  host.innerHTML = `<div class="ttw" style="overflow-x:auto"><table><tr><th>Add</th><th>#</th><th>Adm No.</th><th>Assessment No.</th><th>Full Name</th><th>Gender</th><th>Parent Phone</th>${showParent?'<th>Parent Name</th>':''}<th>Religious</th><th>KIS/KSL</th><th></th></tr>
   ${OCR_ROWS.map((r,i)=>{
-    const bad = !/^[A-Z]\d{9}$/.test(r.assessNo), miss = !r.name || !r.gender;
-    return `<tr style="${r.dup?'background:#f1f3f6':''}"><td><input type="checkbox" style="width:auto" ${r.on&&!r.dup?'checked':''} ${r.dup?'disabled':''} onchange="ocrSet(${i},'on',this.checked)"></td><td>${i+1}</td>
-    <td><input value="${escapeHtml(r.assessNo)}" style="width:120px${bad?';border-color:var(--gold);background:#fff6e5':''}" onchange="ocrSet(${i},'assessNo',this.value.trim().toUpperCase())">${r.dup?'<div class="small">Already in the school</div>':''}</td>
-    <td><input value="${escapeHtml(r.name)}" style="min-width:160px${!r.name?';border-color:var(--gold);background:#fff6e5':''}" onchange="ocrSet(${i},'name',this.value.trim().replace(/\\s+/g,' '))"></td>
+    const bad = r.assessNo && !/^[A-Z]\d{9}$/.test(r.assessNo), miss = !r.name || !r.gender, hl=';border-color:var(--gold);background:#fff6e5', badPh = r.parentPhone && !isValidSmsPhone(normalizePhone(r.parentPhone));
+    return `<tr style="${r.dup?'background:#f1f3f6':''}"><td><input type="checkbox" style="width:auto" ${r.on&&!r.dup?'checked':''} ${r.dup?'disabled':''} title="${r.dup?'Already in the school':''}" onchange="ocrSet(${i},'on',this.checked)"></td><td>${i+1}</td>
+    <td><input value="${escapeHtml(r.adm||'')}" style="width:80px" placeholder="auto" onchange="ocrSet(${i},'adm',this.value.trim())"></td>
+    <td><input value="${escapeHtml(r.assessNo)}" style="width:120px${bad?';border-color:var(--gold);background:#fff6e5':''}" onchange="ocrSet(${i},'assessNo',this.value.trim().toUpperCase())">${r.dup?'<div class="small">'+escapeHtml(r.dupWhy)+'</div>':''}</td>
+    <td><input value="${escapeHtml(r.name)}" style="min-width:160px${!r.name||r.warn?';border-color:var(--gold);background:#fff6e5':''}" onchange="ocrSet(${i},'name',this.value.trim().replace(/\\s+/g,' '))">${r.warn?'<div class="small">⚠ '+escapeHtml(r.warn)+'</div>':''}</td>
     <td><select style="width:auto${!r.gender?';border-color:var(--gold);background:#fff6e5':''}" onchange="ocrSet(${i},'gender',this.value)">${opt(r.gender,['','M','F'])}</select></td>
+    <td><input value="${escapeHtml(r.parentPhone||'')}" style="width:115px${badPh?hl:''}" placeholder="07…" onchange="ocrSet(${i},'parentPhone',this.value.trim())"></td>
+    ${showParent?`<td><input value="${escapeHtml(r.parentName||'')}" style="min-width:130px" onchange="ocrSet(${i},'parentName',this.value.trim().replace(/\\s+/g,' '))"></td>`:''}
     <td><select style="width:auto" onchange="ocrSet(${i},'rel',this.value)">${opt(r.rel,['','CRE','IRE','HRE'])}</select></td>
     <td><select style="width:auto" onchange="ocrSet(${i},'lang',this.value)">${opt(r.lang,['','KIS','KSL'])}</select></td>
     <td><button class="ghost" onclick="ocrSet(${i},'del')" title="Remove row">✕</button></td></tr>`;
   }).join('')}</table></div>
-  <p class="small">Highlighted boxes may be misread or missing — compare them with the photo. Grey rows are already in the school and will be skipped. Religious subject and KIS/KSL mark the learner as not taking the other options in this grade (e.g. CRE → not taking IRE/HRE).</p>
+  <p class="small">Highlighted boxes may be misread or missing (including phone numbers that don't look like a valid number) — compare them with the photo. Grey rows are already in the school (same Assessment No. or Adm No.) and are skipped. Learners may share the same name in one grade — such rows stay ticked with a ⚠ note so you can confirm they are different learners; giving each an Adm No. keeps them apart on every list and report. Rows with no Adm No. get one automatically if that box is ticked. Religious subject and KIS/KSL mark the learner as not taking the other options in this grade (e.g. CRE → not taking IRE/HRE).</p>
   <div class="flexbtns"><button onclick="ocrAddRow()" class="ghost">➕ Add a missed row</button><button onclick="ocrImport()">✅ Add ${sel} learner(s) to the grade</button><button class="ghost" onclick="OCR_ROWS=[];ocrRender();qs('#ocrMsg').textContent=''">Clear</button></div>`;
 }
 function ocrSet(i,k,v){
@@ -7467,7 +7497,7 @@ function ocrSet(i,k,v){
   else { r[k]=v; if(k==='gender') r.gender = normGender(v); r.touched = true; if(k==='assessNo'){ r.on = true; r.touched = false; } }
   ocrRender();
 }
-function ocrAddRow(){ OCR_ROWS.push({on:true, assessNo:'', name:'', gender:'', rel:'', lang:'', touched:true}); ocrRender(); }
+function ocrAddRow(){ OCR_ROWS.push({on:true, adm:'', assessNo:'', name:'', gender:'', parentPhone:'', parentName:'', rel:'', lang:'', touched:true}); ocrRender(); }
 // Marks a learner as not taking the alternatives of a choice subject the grade offers (CRE/IRE/HRE, Kiswahili/KSL).
 function ocrApplyChoices(school, sid, classId, rel, lang){
   const areas = areasForClass(school, classId), set = (a,off)=>{ school.notTaking = school.notTaking||{}; const m = school.notTaking[sid] = school.notTaking[sid]||{}; if(off) m[a.id]=true; else delete m[a.id]; };
@@ -7485,17 +7515,21 @@ function ocrApplyChoices(school, sid, classId, rel, lang){
 function ocrImport(){
   const school = currentSchool(), classId = qs('#ocrClass') ? qs('#ocrClass').value : '';
   if(!classId){ toast('Choose the grade first','err'); return; }
-  const list = OCR_ROWS.filter(r=>r.on && !r.dup && r.name);
+  const list = OCR_ROWS.filter(r=>r.on && r.name && !r.dup);
   if(!list.length){ toast('Nothing to add — tick at least one row with a name','err'); return; }
   const seen = new Set(); const clash = list.find(r=>r.assessNo && (seen.has(r.assessNo) || !seen.add(r.assessNo)));
   if(clash){ toast('Assessment No. '+clash.assessNo+' appears twice — correct it first','err'); return; }
+  const seenA = new Set(); const clashA = list.find(r=>r.adm && (seenA.has(r.adm) || !seenA.add(r.adm)));
+  if(clashA){ toast('Adm No. '+clashA.adm+' appears twice — correct it first','err'); return; }
+  const takenA = list.find(r=>r.adm && school.students.some(s=>String(s.adm)===r.adm));
+  if(takenA){ toast('Adm No. '+takenA.adm+' is already used in the school — correct it first','err'); return; }
   const nextAdm = autoAdmChecked('#ocrAutoAdm') ? makeAdmAllocator(school) : null;
   let added = 0;
   list.forEach(r=>{
     if(r.assessNo && school.students.some(s=>s.assessNo===r.assessNo)) return;
-    const adm = nextAdm ? nextAdm() : '';
+    const adm = r.adm ? r.adm : (nextAdm ? nextAdm() : '');
     const _rid = takeRetainedId(school, adm), id = _rid||uid('stu_');
-    school.students.push({id, adm, assessNo:r.assessNo||'', name:r.name, classId, gender:normGender(r.gender), parentPhone:'', parentName:'', parentRel:'', parentId:'', parentPhone2:'', parentPin: genParentPin()});
+    school.students.push({id, adm, assessNo:r.assessNo||'', name:r.name, classId, gender:normGender(r.gender), parentPhone:r.parentPhone||'', parentName:r.parentName||'', parentRel:'', parentId:'', parentPhone2:'', parentPin: genParentPin()});
     ocrApplyChoices(school, id, classId, r.rel, r.lang);
     added++;
   });
@@ -10140,6 +10174,7 @@ function saveMark(examId,areaId,input){
     if(val>max){ val=max; input.value=max; toast('Score capped at max marks','err'); }
     if(val<0){ val=0; input.value=0; }
   }
+  { const sb=exam.scoredBy=exam.scoredBy||{}, m=ptsMode?'points':'marks'; if(sb[areaId]!==m){ sb[areaId]=m; try{ touchExam(exam); }catch(e){} } }
   // A teacher (not DOS) editing an exam whose entry period is closed can't save
   // directly — the change queues as a pending edit request for the DOS to approve
   // or reject. The DOS can always edit directly, closed or not.
@@ -10697,6 +10732,7 @@ function tplResultsAnalysis(school){
     <div><label>Term</label><select id="raTerm" onchange="raFillExams()"><option>Term 1</option><option>Term 2</option><option>Term 3</option></select></div>
     <div><label>Year</label><input id="raYear" type="number" value="${new Date().getFullYear()}" onchange="raFillExams()"></div>
     <div><label>Assessment</label><select id="raExam"></select></div>
+    <div><label>Show results in</label><select id="raMode"><option value="auto">Auto (as scored)</option><option value="marks">Marks (%)</option><option value="points">Points</option></select></div>
     <div style="align-self:flex-end"><button onclick="runResultsAnalysis()">Generate Analysis</button></div>
   </div>
   <div id="raArea"></div></div>`;
@@ -10708,39 +10744,59 @@ function raFillExams(){
 }
 function raSD(a){ if(!a||!a.length) return 0; const m=a.reduce((t,x)=>t+x,0)/a.length; return Math.sqrt(a.reduce((t,x)=>t+(x-m)*(x-m),0)/a.length); }
 function raMedian(a){ if(!a.length) return 0; const b=a.slice().sort((x,y)=>x-y), h=Math.floor(b.length/2); return b.length%2?b[h]:(b[h-1]+b[h])/2; }
-function raCompute(school,term,year,exName){
+// Points or marks? Uses the scoring method saved with each learning area of each exam. Older marks
+// (saved before that was recorded) count as points when every score is exactly the mid-mark of its level,
+// which is what points entry saves.
+function raDetectPoints(school,term,year,exName){
+  let pts=0, mk=0;
+  school.exams.filter(e=>e.term===term && e.year===year && (!exName || e.name===exName)).forEach(ex=>{
+    const M=school.marks[ex.id]||{};
+    areasForClass(school,ex.classId).forEach(a=>{
+      const sc=Object.values(M).map(r=>r&&r[a.id]).filter(v=>v!=null); if(!sc.length) return;
+      const how=(ex.scoredBy||{})[a.id];
+      if(how){ how==='points'?pts++:mk++; return; }
+      const max=ex.maxMarksByArea[a.id]??100;
+      (sc.length>=3 && sc.every(v=>{ const p=markToPoints(school,ex.classId,v,max); return p!=='' && pointsToMark(school,ex.classId,p,max)===v; }))?pts++:mk++;
+    });
+  });
+  return pts>mk;
+}
+function raCompute(school,term,year,exName,P){
   const stats=[];
   school.classes.forEach(cls=>{
     const exams=school.exams.filter(e=>e.classId===cls.id && e.term===term && e.year===year && (!exName || e.name===exName));
     const areas=areasForClass(school,cls.id), learners=unionStudents(exams.flatMap(ex=>studentsForExam(school,ex)));
     if(!exams.length || !areas.length) return;
-    const sub=areas.map(()=>({sum:0,n:0,v:[],L:[]})), lrn=[], lv={};
+    const sub=areas.map(()=>({sum:0,n:0,v:[],L:[],ps:0})), lrn=[], lv={};
     learners.forEach(s=>{
-      let any=false, tot=0; const miss=[];
+      let any=false, tot=0, tp=0; const miss=[];
       areas.forEach((a,i)=>{
         if(!takesArea(school,s.id,a.id)) return;
         let sp=0, n=0;
         exams.forEach(ex=>{ const sc=(school.marks[ex.id]||{})[s.id]?.[a.id]; if(sc!=null){ sp+=pctOf(sc,ex.maxMarksByArea[a.id]??100); n++; } });
-        if(n){ any=true; tot+=sp/n; sub[i].sum+=sp/n; sub[i].n++; sub[i].v.push(sp/n); sub[i].L.push({s,pct:sp/n}); } else miss.push(a.name);
+        if(n){ const ap=Number(gradeFor(school,sp/n,cls.id).points)||0; any=true; tot+=sp/n; tp+=ap; sub[i].sum+=sp/n; sub[i].ps+=ap; sub[i].n++; sub[i].v.push(sp/n); sub[i].L.push({s,pct:sp/n,pts:ap}); } else miss.push(a.name);
       });
       if(!any) return; // learners with no marks are not counted; missing areas count as 0, like the Cumulative Sheet
-      const m=tot/Math.max(1,takenCount(school,s.id,areas)), l=gradeFor(school,m,cls.id).level;
-      lrn.push({s,mean:m,lv:l,miss}); lv[l]=(lv[l]||0)+1;
+      const tk=Math.max(1,takenCount(school,s.id,areas)), m=tot/tk, mp=tp/tk, l=gradeFor(school,m,cls.id).level;
+      lrn.push({s,mean:m,meanPts:mp,totPts:tp,sc:P?mp:m,lv:l,miss}); lv[l]=(lv[l]||0)+1;
     });
     if(!lrn.length) return;
-    const sumMeans=lrn.reduce((x,l)=>x+l.mean,0), mean=sumMeans/lrn.length;
+    const sumMeans=lrn.reduce((x,l)=>x+l.mean,0), mean=sumMeans/lrn.length, sumPts=lrn.reduce((x,l)=>x+l.meanPts,0), meanPts=sumPts/lrn.length;
     const tbl=gradingFor(school,cls.id).slice().sort((a,b)=>b.points-a.points), top=tbl.slice(0,2).map(g=>g.level);
-    stats.push({cls, noMarks:learners.filter(s=>!lrn.some(l=>l.s.id===s.id)), glabel:raGradeLabel(cls.name), sect:ttLevel(cls.name), enrolled:learners.length, assessed:lrn.length, sumMeans, mean, lrn, lv,
+    stats.push({cls, sumPts, meanPts, sc:P?meanPts:mean, noMarks:learners.filter(s=>!lrn.some(l=>l.s.id===s.id)), glabel:raGradeLabel(cls.name), sect:ttLevel(cls.name), enrolled:learners.length, assessed:lrn.length, sumMeans, mean, lrn, lv,
       tableLevels:tbl.map(g=>g.level), top, meet:top.reduce((n,l)=>n+(lv[l]||0),0),
-      areas:areas.map((a,i)=>({name:a.name, aid:a.id, avg:sub[i].n?sub[i].sum/sub[i].n:null, v:sub[i].v, L:sub[i].L})), sd:raSD(lrn.map(l=>l.mean)), med:raMedian(lrn.map(l=>l.mean)), hi:Math.max(...lrn.map(l=>l.mean)), lo:Math.min(...lrn.map(l=>l.mean)), level:gradeFor(school,mean,cls.id)});
+      areas:areas.map((a,i)=>({name:a.name, aid:a.id, avg:sub[i].n?sub[i].sum/sub[i].n:null, avgPts:sub[i].n?sub[i].ps/sub[i].n:null, v:sub[i].v, L:sub[i].L})), sd:raSD(lrn.map(l=>l.mean)), med:raMedian(lrn.map(l=>l.mean)), hi:Math.max(...lrn.map(l=>l.mean)), lo:Math.min(...lrn.map(l=>l.mean)), level:gradeFor(school,mean,cls.id)});
   });
   return stats;
 }
 function runResultsAnalysis(){
   const school=currentSchool(), term=qs('#raTerm').value, year=Number(qs('#raYear').value), exName=qs('#raExam').value;
-  const stats=raCompute(school,term,year,exName), target=qs('#raArea');
+  const mode=(qs('#raMode')||{}).value||'auto', P=mode==='points'||(mode==='auto'&&raDetectPoints(school,term,year,exName));
+  const stats=raCompute(school,term,year,exName,P), target=qs('#raArea');
+  const maxPts=Math.max(0,...stats.flatMap(r=>gradingFor(school,r.cls.id).map(g=>Number(g.points)||0)));
+  const V=x=>P?x.meanPts.toFixed(2)+' pts':x.mean.toFixed(1)+'%', MH=P?'Mean Points':'Mean %', U=P?' pts':' points';
   if(!stats.length){ target.innerHTML='<p class="small">No marks recorded for this term/assessment yet.</p>'; return; }
-  const ranked=stats.slice(); raRank(ranked,'mean','rank');
+  const ranked=stats.slice(); raRank(ranked,'sc','rank');
   const best=ranked.filter(r=>r.rank===1);
   const nAll=stats.reduce((s,r)=>s+r.assessed,0), schoolMean=stats.reduce((s,r)=>s+r.sumMeans,0)/nAll;
   // group grades by school level (Pre-Primary/Lower/Upper/Junior/Senior/Other) so comparisons below
@@ -10748,30 +10804,30 @@ function runResultsAnalysis(){
   const activeSects=SAD_LV_ORDER.filter(k=>k!=='none' && stats.some(r=>r.sect===k));
   const multiSect=activeSects.length>1;
   const sectMean={}; activeSects.forEach(k=>{ const rs=stats.filter(r=>r.sect===k), n=rs.reduce((s,r)=>s+r.assessed,0); sectMean[k]=rs.reduce((s,r)=>s+r.sumMeans,0)/n; });
-  const bestBySect={}; activeSects.forEach(k=>{ const rs=ranked.filter(r=>r.sect===k), mx=Math.max(...rs.map(r=>r.mean)); bestBySect[k]=rs.filter(r=>r.mean===mx); });
+  const bestBySect={}; activeSects.forEach(k=>{ const rs=ranked.filter(r=>r.sect===k), mx=Math.max(...rs.map(r=>r.sc)); bestBySect[k]=rs.filter(r=>r.sc===mx); });
   // previous term (Term 1 -> Term 3 of last year) for the change column
   const pt=Number(term.slice(-1)), prev={}, prevL={};
-  raCompute(school, pt>1?'Term '+(pt-1):'Term 3', pt>1?year:year-1, exName).forEach(r=>{ prev[r.cls.id]=r.mean; r.lrn.forEach(l=>{ prevL[l.s.id]=l.mean; }); });
-  const chg=r=>{ const p=prev[r.cls.id]; if(p==null) return '—'; const d=r.mean-p; return `<b style="color:${d>=0?'#1f8a4c':'#d1473f'}">${d>=0?'▲':'▼'} ${Math.abs(d).toFixed(1)}</b>`; };
+  raCompute(school, pt>1?'Term '+(pt-1):'Term 3', pt>1?year:year-1, exName, P).forEach(r=>{ prev[r.cls.id]=r.sc; r.lrn.forEach(l=>{ prevL[l.s.id]=l.sc; }); });
+  const chg=r=>{ const p=prev[r.cls.id]; if(p==null) return '—'; const d=r.sc-p; return `<b style="color:${d>=0?'#1f8a4c':'#d1473f'}">${d>=0?'▲':'▼'} ${Math.abs(d).toFixed(1)}</b>`; };
   // subjects across the school
   const subj={};
   stats.forEach(r=>r.areas.forEach(a=>{ if(a.avg==null) return; const o=subj[a.name]=subj[a.name]||{sum:0,n:0,rows:[],v:[]}; a.v.forEach(x=>o.v.push(x)); o.sum+=a.avg*r.assessed; o.n+=r.assessed; o.rows.push({c:r.cls.name,v:a.avg}); }));
-  const subjects=Object.entries(subj).map(([name,o])=>{ const rows=o.rows.slice().sort((a,b)=>b.v-a.v); return {name, mean:o.sum/o.n, sd:raSD(o.v), best:rows[0], low:rows[rows.length-1], one:rows.length===1}; }).sort((a,b)=>b.mean-a.mean);
+  const subjects=Object.entries(subj).map(([name,o])=>{ const rows=o.rows.slice().sort((a,b)=>b.v-a.v); return {name, mean:o.sum/o.n, sd:raSD(o.v), best:rows[0], low:rows[rows.length-1], one:rows.length===1}; }).sort((a,b)=>b.sc-a.sc);
   // level distribution
   const levels=[]; stats.forEach(r=>gradingFor(school,r.cls.id).forEach(g=>{ if(!levels.includes(g.level)) levels.push(g.level); }));
   const meets=r=>r.meet, sameTop=stats.every(r=>r.top.join()===stats[0].top.join()), topLbl=sameTop?stats[0].top.map(escapeHtml).join(' + '):'Top 2 levels', cell=(n,t)=>`${n} (${(n/t*100).toFixed(0)}%)`;
   const totLv={}; stats.forEach(r=>levels.forEach(l=>{ totLv[l]=(totLv[l]||0)+(r.lv[l]||0); }));
   // learners
-  const all=stats.flatMap(r=>r.lrn.map(l=>({s:l.s,mean:l.mean,lv:l.lv,c:r.cls.name,cid:r.cls.id,sect:r.sect})));
-  raRank(all,'mean','rank');
+  const all=stats.flatMap(r=>r.lrn.map(l=>({s:l.s,mean:l.mean,meanPts:l.meanPts,totPts:l.totPts,sc:l.sc,lv:l.lv,c:r.cls.name,cid:r.cls.id,sect:r.sect})));
+  raRank(all,'sc','rank');
   const H=t=>`<h3 style="color:var(--navy);margin:0 0 6px">${t}</h3>`;
   const lvlH=(t,k)=>`<p class="small" style="font-weight:800;color:var(--navy);margin:14px 0 4px">${escapeHtml(SAD_LV[k])}</p>`;
 
   const dv=d=>`<b style="color:${d>=0?'#1f8a4c':'#d1473f'}">${d>=0?'+':''}${d.toFixed(1)}</b>`;
   const hasPrev=Object.keys(prevL).length>0, prevName=(pt>1?'Term '+(pt-1):'Term 3')+' '+(pt>1?year:year-1);
-  const imp=hasPrev?all.filter(l=>prevL[l.s.id]!=null).map(l=>({...l,prevM:prevL[l.s.id],d:l.mean-prevL[l.s.id]})):[];
-  const impRow=(l,i)=>`<tr><td>${i+1}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td><td style="text-align:left">${escapeHtml(l.s.name)}</td><td>${escapeHtml(l.c)}</td><td>${l.prevM.toFixed(1)}%</td><td>${l.mean.toFixed(1)}%</td><td>${dv(l.d)}</td></tr>`;
-  const impHead=`<tr><th>#</th><th>Adm No.</th><th>Name</th><th>Grade</th><th>${escapeHtml(prevName)} Mean %</th><th>Now Mean %</th><th>Change</th></tr>`;
+  const imp=hasPrev?all.filter(l=>prevL[l.s.id]!=null).map(l=>({...l,prevM:prevL[l.s.id],d:l.sc-prevL[l.s.id]})):[];
+  const impRow=(l,i)=>`<tr><td>${i+1}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td><td style="text-align:left">${escapeHtml(l.s.name)}</td><td>${escapeHtml(l.c)}</td><td>${l.prevM.toFixed(1)}%</td><td>${V(l)}</td><td>${dv(l.d)}</td></tr>`;
+  const impHead=`<tr><th>#</th><th>Adm No.</th><th>Name</th><th>Grade</th><th>${escapeHtml(prevName)} ${MH}</th><th>Now ${MH}</th><th>Change</th></tr>`;
   const impBlock=k=>{
     const li=imp.filter(l=>k?l.sect===k:true);
     const up=li.filter(l=>l.d>0).sort((a,b)=>b.d-a.d).slice(0,multiSect?6:10), dn=li.filter(l=>l.d<0).sort((a,b)=>a.d-b.d).slice(0,multiSect?3:5);
@@ -10800,27 +10856,27 @@ function runResultsAnalysis(){
   ${multiSect?activeSects.map(k=>`<tr class="rc-total">${gRow(escapeHtml(SAD_LV_SHORT[k])+' total',all.filter(l=>l.sect===k)).replace(/^<tr>/,'').replace(/<\/tr>$/,'')}</tr>`).join(''):''}
   <tr class="rc-total">${gRow('Whole school',all).replace(/^<tr>/,'').replace(/<\/tr>$/,'')}</tr></table>
   <p class="small">Learners whose gender is not set are left out of this table.</p></div>`:'';
-  const supRow=(l,i)=>`<tr><td>${i+1}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td><td style="text-align:left">${escapeHtml(l.s.name)}</td><td>${escapeHtml(l.c)}</td><td><b>${l.mean.toFixed(1)}%</b></td><td>${raBadge(school,l.cid,l.lv)}</td></tr>`;
-  const supHead=`<tr><th>#</th><th>Adm No.</th><th>Name</th><th>Grade</th><th>Mean %</th><th>Level</th></tr>`;
+  const supRow=(l,i)=>`<tr><td>${i+1}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td><td style="text-align:left">${escapeHtml(l.s.name)}</td><td>${escapeHtml(l.c)}</td><td><b>${V(l)}</b></td><td>${raBadge(school,l.cid,l.lv)}</td></tr>`;
+  const supHead=`<tr><th>#</th><th>Adm No.</th><th>Name</th><th>Grade</th><th>${MH}</th><th>Level</th></tr>`;
   const supportHtml=multiSect
    ?`<div class="ra-sec" style="margin-top:14px">${H('Learners Needing Support')}<p class="small">Shown separately for each school level, since the lowest scorers in Senior School are not necessarily comparable to the lowest scorers in Lower Primary.</p>
-   ${activeSects.map(k=>{ const sup=all.filter(l=>l.sect===k).slice().sort((a,b)=>a.mean-b.mean).slice(0,5); return sup.length?lvlH('',k)+`<table class="ra-table">${supHead}${sup.map(supRow).join('')}</table>`:''; }).join('')}
+   ${activeSects.map(k=>{ const sup=all.filter(l=>l.sect===k).slice().sort((a,b)=>a.sc-b.sc).slice(0,5); return sup.length?lvlH('',k)+`<table class="ra-table">${supHead}${sup.map(supRow).join('')}</table>`:''; }).join('')}
    </div>`
    :`<div class="ra-sec" style="margin-top:14px">${H('Learners Needing Support (lowest 10)')}
-   <table class="ra-table">${supHead}${all.slice().sort((a,b)=>a.mean-b.mean).slice(0,10).map(supRow).join('')}</table></div>`;
+   <table class="ra-table">${supHead}${all.slice().sort((a,b)=>a.sc-b.sc).slice(0,10).map(supRow).join('')}</table></div>`;
   const obs=[];
   if(multiSect){
     activeSects.forEach(k=>{
       const rs=ranked.filter(r=>r.sect===k);
-      if(rs.length>1){ const lo=rs[rs.length-1]; obs.push(`${escapeHtml(SAD_LV[k])} — lowest-performing grade: <b>${escapeHtml(lo.cls.name)}</b> (${lo.mean.toFixed(1)}%), ${(rs[0].mean-lo.mean).toFixed(1)} points behind the top grade in that level.`); }
+      if(rs.length>1){ const lo=rs[rs.length-1]; obs.push(`${escapeHtml(SAD_LV[k])} — lowest-performing grade: <b>${escapeHtml(lo.cls.name)}</b> (${V(lo)}), ${(rs[0].sc-lo.sc).toFixed(P?2:1)}${U} behind the top grade in that level.`); }
     });
   } else if(ranked.length>1){
     const lowG=ranked[ranked.length-1];
-    obs.push(`Lowest-performing grade: <b>${escapeHtml(lowG.cls.name)}</b> (${lowG.mean.toFixed(1)}%), ${(ranked[0].mean-lowG.mean).toFixed(1)} points behind the best grade.`);
+    obs.push(`Lowest-performing grade: <b>${escapeHtml(lowG.cls.name)}</b> (${V(lowG)}), ${(ranked[0].sc-lowG.sc).toFixed(P?2:1)}${U} behind the best grade.`);
   }
   const wide=ranked.slice().sort((a,b)=>b.sd-a.sd)[0];
   obs.push(`Widest spread of scores: <b>${escapeHtml(wide.cls.name)}</b> (Std Dev ${wide.sd.toFixed(1)}) — ${cons(wide.sd).toLowerCase()} between strongest and weakest learners.`);
-  const gch=ranked.filter(r=>prev[r.cls.id]!=null).map(r=>({r,d:r.mean-prev[r.cls.id]})).sort((a,b)=>b.d-a.d);
+  const gch=ranked.filter(r=>prev[r.cls.id]!=null).map(r=>({r,d:r.sc-prev[r.cls.id]})).sort((a,b)=>b.d-a.d);
   if(multiSect){
     activeSects.forEach(k=>{ const gk=gch.filter(x=>x.r.sect===k); if(gk.length) obs.push(`Most improved grade in ${escapeHtml(SAD_LV[k])} vs ${escapeHtml(prevName)}: <b>${escapeHtml(gk[0].r.cls.name)}</b> (${gk[0].d>=0?'+':''}${gk[0].d.toFixed(1)} points).`); });
   } else if(gch.length) obs.push(`Most improved grade vs ${escapeHtml(prevName)}: <b>${escapeHtml(gch[0].r.cls.name)}</b> (${gch[0].d>=0?'+':''}${gch[0].d.toFixed(1)} points).`);
@@ -10830,17 +10886,17 @@ function runResultsAnalysis(){
   const obsHtml=`<div class="rc-remark" style="margin-top:10px">🔎 <b>Key observations</b><ul style="margin:6px 0 0 18px">${obs.map(o=>'<li>'+o+'</li>').join('')}</ul></div>`;
   const extraHtml=spreadHtml+improvedHtml+genderHtml+supportHtml;
   const streamHtml=Object.values(stats.reduce((g,r)=>{ const k=r.glabel.toLowerCase(); (g[k]=g[k]||[]).push(r); return g; },{})).filter(g=>g.length>1).map(g=>{
-    const rows=g.slice(); raRank(rows,'mean','grank');
+    const rows=g.slice(); raRank(rows,'sc','grank');
     const subs=[...new Set(rows.flatMap(r=>r.areas.map(a=>a.name)))];
     const get=(r,n)=>{ const a=r.areas.find(x=>x.name===n); return a?a.avg:null; };
     const topSub=subs.map(n=>Math.max(...rows.map(r=>{ const v=get(r,n); return v==null?-1:v; })));
     const gMean=rows.reduce((s,r)=>s+r.sumMeans,0)/rows.reduce((s,r)=>s+r.assessed,0);
-    const gap=rows[0].mean-rows[rows.length-1].mean;
+    const gap=rows[0].sc-rows[rows.length-1].sc;
     return `<div class="ra-sec">${H(escapeHtml(g[0].glabel)+' — Stream Comparison')}
-    <table class="ra-table"><tr><th>Rank</th><th>Stream</th><th>Learners</th><th>Mean %</th><th>Level</th>${subs.map(n=>`<th>${escapeHtml(n)} (%)</th>`).join('')}</tr>
-    ${rows.map(r=>`<tr class="${r.grank===1?'ra-best':''}"><td>${r.grank}</td><td style="text-align:left">${escapeHtml(r.cls.name)}</td><td>${r.assessed}</td><td><b>${r.mean.toFixed(1)}%</b></td><td>${raBadge(school,r.cls.id,r.level.level)}</td>${subs.map((n,i)=>{ const v=get(r,n); return `<td class="${v!=null&&v===topSub[i]?'ra-top':''}">${v!=null?v.toFixed(1):'-'}</td>`; }).join('')}</tr>`).join('')}
+    <table class="ra-table"><tr><th>Rank</th><th>Stream</th><th>Learners</th><th>${MH}</th><th>Level</th>${subs.map(n=>`<th>${escapeHtml(n)} (%)</th>`).join('')}</tr>
+    ${rows.map(r=>`<tr class="${r.grank===1?'ra-best':''}"><td>${r.grank}</td><td style="text-align:left">${escapeHtml(r.cls.name)}</td><td>${r.assessed}</td><td><b>${V(r)}</b></td><td>${raBadge(school,r.cls.id,r.level.level)}</td>${subs.map((n,i)=>{ const v=get(r,n); return `<td class="${v!=null&&v===topSub[i]?'ra-top':''}">${v!=null?v.toFixed(1):'-'}</td>`; }).join('')}</tr>`).join('')}
     <tr class="rc-total"><td colspan="3">Grade mean (all streams)</td><td>${gMean.toFixed(1)}%</td><td colspan="${1+subs.length}"></td></tr></table>
-    <p class="small">Best stream: <b>${rows.filter(r=>r.grank===1).map(r=>escapeHtml(r.cls.name)).join(', ')}</b> &nbsp;|&nbsp; Gap between top and lowest stream: ${gap.toFixed(1)} points &nbsp;|&nbsp; Green cells = best stream in that learning area.</p></div>`;
+    <p class="small">Best stream: <b>${rows.filter(r=>r.grank===1).map(r=>escapeHtml(r.cls.name)).join(', ')}</b> &nbsp;|&nbsp; Gap between top and lowest stream: ${gap.toFixed(P?2:1)}${U} &nbsp;|&nbsp; Green cells = best stream in that learning area.</p></div>`;
   }).join('');
   // ---- Top 3 learners per learning area (per grade). Ties share a position; each score carries its level. ----
   const ordinal=n=>n===1?'1st':n===2?'2nd':'3rd';
@@ -10849,12 +10905,12 @@ function runResultsAnalysis(){
   ${ranked.slice().sort((a,b)=>school.classes.indexOf(a.cls)-school.classes.indexOf(b.cls)).map(r=>{
     const wins={};
     const rows=r.areas.filter(a=>a.avg!=null && a.L && a.L.length).map(a=>{
-      const L=a.L.map(l=>({...l})).sort((x,y)=>y.pct-x.pct);
-      L.forEach((l,i)=>{ l.rk=(i>0 && L[i-1].pct.toFixed(1)===l.pct.toFixed(1))?L[i-1].rk:i+1; });
+      const L=a.L.map(l=>({...l,v:P?l.pts:l.pct})).sort((x,y)=>y.v-x.v);
+      L.forEach((l,i)=>{ l.rk=(i>0 && L[i-1].v.toFixed(1)===l.v.toFixed(1))?L[i-1].rk:i+1; });
       const top=L.filter(l=>l.rk<=3);
       top.filter(l=>l.rk===1).forEach(l=>{ (wins[l.s.id]=wins[l.s.id]||{s:l.s,n:[]}).n.push(a.name); });
-      const cellFor=p=>{ const t=top.filter(l=>l.rk===p); return t.length?t.map(l=>`${escapeHtml(l.s.name)}${l.s.adm?' <span class="small">('+escapeHtml(l.s.adm)+')</span>':''}<br><b>${l.pct.toFixed(1)}%</b> ${raBadge(school,r.cls.id,gradeFor(school,l.pct,r.cls.id).level)}`).join('<hr style="border:0;border-top:1px dashed #cbd6e1;margin:3px 0">'):'—'; };
-      return `<tr><td style="text-align:left"><b>${escapeHtml(a.name)}</b></td><td>${a.avg.toFixed(1)}%</td>${[1,2,3].map(p=>`<td style="text-align:left">${cellFor(p)}</td>`).join('')}<td>${dv(L[0].pct-a.avg)}</td></tr>`;
+      const cellFor=p=>{ const t=top.filter(l=>l.rk===p); return t.length?t.map(l=>`${escapeHtml(l.s.name)}${l.s.adm?' <span class="small">('+escapeHtml(l.s.adm)+')</span>':''}<br><b>${P?l.pts+' pts':l.pct.toFixed(1)+'%'}</b> ${raBadge(school,r.cls.id,gradeFor(school,l.pct,r.cls.id).level)}`).join('<hr style="border:0;border-top:1px dashed #cbd6e1;margin:3px 0">'):'—'; };
+      return `<tr><td style="text-align:left"><b>${escapeHtml(a.name)}</b></td><td>${P?a.avgPts.toFixed(2)+' pts':a.avg.toFixed(1)+'%'}</td>${[1,2,3].map(p=>`<td style="text-align:left">${cellFor(p)}</td>`).join('')}<td>${dv(P?L[0].v-a.avgPts:L[0].v-a.avg)}</td></tr>`;
     });
     if(!rows.length) return '';
     const allr=Object.values(wins).filter(w=>w.n.length>1).sort((a,b)=>b.n.length-a.n.length);
@@ -10868,13 +10924,13 @@ function runResultsAnalysis(){
   const top10Html=`<div class="ra-sec" style="margin-top:14px">${H('Top 10 Learners per Grade')}
   <p class="small">Merit list for each grade: position (ties share a position), score in every learning area, mean %, level, and change in mean % since ${escapeHtml(prevName)}. Green cell = that learner's best learning area.</p>
   ${ranked.slice().sort(byClassOrder).map(r=>{
-    const L=r.lrn.map(l=>({...l})); raRank(L,'mean','pos');
+    const L=r.lrn.map(l=>({...l})); raRank(L,'sc','pos');
     const top=L.filter(l=>l.pos<=10), areas=r.areas.filter(a=>a.avg!=null);
-    const sc=areas.map(a=>{ const m={}; a.L.forEach(x=>{ m[x.s.id]=x.pct; }); return m; });
-    return `<p class="small" style="font-weight:800;color:var(--navy);margin:14px 0 4px">${escapeHtml(r.cls.name)} <span style="font-weight:400">— grade mean ${r.mean.toFixed(1)}%, ${r.assessed} assessed</span></p>
-    <div style="overflow-x:auto"><table class="ra-table"><tr><th>Pos</th><th>Adm No.</th><th>Name</th>${areas.map(a=>`<th>${escapeHtml(a.name)}</th>`).join('')}<th>Mean %</th><th>Level</th><th>Change</th></tr>
+    const sc=areas.map(a=>{ const m={}; a.L.forEach(x=>{ m[x.s.id]=P?x.pts:x.pct; }); return m; });
+    return `<p class="small" style="font-weight:800;color:var(--navy);margin:14px 0 4px">${escapeHtml(r.cls.name)} <span style="font-weight:400">— grade mean ${V(r)}, ${r.assessed} assessed</span></p>
+    <div style="overflow-x:auto"><table class="ra-table"><tr><th>Pos</th><th>Adm No.</th><th>Name</th>${areas.map(a=>`<th>${escapeHtml(a.name)}</th>`).join('')}${P?'<th>Total Points</th>':''}<th>${MH}</th><th>Level</th><th>Change</th></tr>
     ${top.map(l=>{ const v=sc.map(m=>m[l.s.id]), mx=Math.max(...v.filter(x=>x!=null)), p=prevL[l.s.id];
-      return `<tr class="${l.pos===1?'ra-best':''}"><td>${l.pos}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td><td style="text-align:left">${escapeHtml(l.s.name)}</td>${v.map(x=>`<td class="${x!=null&&x===mx?'ra-top':''}">${x!=null?x.toFixed(0):'—'}</td>`).join('')}<td><b>${l.mean.toFixed(1)}%</b></td><td>${raBadge(school,r.cls.id,l.lv)}</td><td>${p!=null?dv(l.mean-p):'—'}</td></tr>`; }).join('')}
+      return `<tr class="${l.pos===1?'ra-best':''}"><td>${l.pos}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td><td style="text-align:left">${escapeHtml(l.s.name)}</td>${v.map(x=>`<td class="${x!=null&&x===mx?'ra-top':''}">${x!=null?x.toFixed(0):'—'}</td>`).join('')}${P?'<td>'+l.totPts+'</td>':''}<td><b>${V(l)}</b></td><td>${raBadge(school,r.cls.id,l.lv)}</td><td>${p!=null?dv(l.sc-p):'—'}</td></tr>`; }).join('')}
     </table></div>`;
   }).join('')}</div>`;
   // ---- Missing marks: learners not assessed, or missing a learning area (their mean counts it as 0) ----
@@ -10885,13 +10941,13 @@ function runResultsAnalysis(){
   ${missRows.length?`<p class="small">Enter these marks and generate the analysis again for accurate means and positions.</p><div style="overflow-x:auto"><table class="ra-table"><tr><th>Grade</th><th>Adm No.</th><th>Name</th><th>Issue</th></tr>${missRows.map(m=>`<tr><td style="text-align:left">${escapeHtml(m.c)}</td><td>${m.s.adm?escapeHtml(m.s.adm):'—'}</td><td style="text-align:left">${escapeHtml(m.s.name)}</td><td style="text-align:left">${m.what}</td></tr>`).join('')}</table></div>`:'<p class="small">✅ Every learner has marks in every learning area they take.</p>'}</div>`;
   target.innerHTML=`
   <div class="print-only-block">
-  <div class="report-header">${schoolHeaderTop(school)}${schoolContactLine(school)}<p>Results Analysis — ${term} ${year}</p><p class="small">${exName?escapeHtml(exName):'Average of all exams in the term'}</p></div>
-  <div class="rc-remark">🏆 <b>Best grade${multiSect?' overall':''}:</b> ${best.map(r=>escapeHtml(r.cls.name)).join(', ')} — ${best[0].mean.toFixed(1)}% (${best[0].level.level}) &nbsp;|&nbsp; <b>School mean:</b> ${schoolMean.toFixed(1)}% &nbsp;|&nbsp; <b>Meeting expectation or above (${topLbl}):</b> ${(stats.reduce((s,r)=>s+meets(r),0)/nAll*100).toFixed(0)}%<br>
-  ${multiSect?`🏷 <b>Best grade by level:</b> ${activeSects.map(k=>`${escapeHtml(SAD_LV_SHORT[k])}: <b>${bestBySect[k].map(r=>escapeHtml(r.cls.name)).join(', ')}</b> (${bestBySect[k][0].mean.toFixed(1)}%)`).join(' &nbsp;|&nbsp; ')}<br>`:''}
+  <div class="report-header">${schoolHeaderTop(school)}${schoolContactLine(school)}<p>Results Analysis — ${term} ${year}</p><p class="small">${exName?escapeHtml(exName):'Average of all exams in the term'} — results in ${P?'points (out of '+maxPts+' per learning area)':'marks (%)'}</p></div>
+  <div class="rc-remark">🏆 <b>Best grade${multiSect?' overall':''}:</b> ${best.map(r=>escapeHtml(r.cls.name)).join(', ')} — ${V(best[0])} (${best[0].level.level}) &nbsp;|&nbsp; <b>School mean:</b> ${P?(stats.reduce((x,r)=>x+r.sumPts,0)/nAll).toFixed(2)+' pts':schoolMean.toFixed(1)+'%'} &nbsp;|&nbsp; <b>Meeting expectation or above (${topLbl}):</b> ${(stats.reduce((s,r)=>s+meets(r),0)/nAll*100).toFixed(0)}%<br>
+  ${multiSect?`🏷 <b>Best grade by level:</b> ${activeSects.map(k=>`${escapeHtml(SAD_LV_SHORT[k])}: <b>${bestBySect[k].map(r=>escapeHtml(r.cls.name)).join(', ')}</b> (${V(bestBySect[k][0])})`).join(' &nbsp;|&nbsp; ')}<br>`:''}
   📚 <b>Strongest learning area:</b> ${escapeHtml(subjects[0].name)} (${subjects[0].mean.toFixed(1)}%) &nbsp;|&nbsp; <b>Weakest learning area:</b> ${escapeHtml(subjects[subjects.length-1].name)} (${subjects[subjects.length-1].mean.toFixed(1)}%)</div>
   ${obsHtml}<div class="ra-sec" style="margin-top:14px">${H('Grade Ranking')}
-  <table class="ra-table"><tr><th>Rank</th><th>Grade</th><th>Grade Teacher</th><th>Learners Assessed</th><th>Mean %</th><th>Level</th><th>Change vs previous term</th><th>Std Dev</th><th>vs School Mean</th>${multiSect?'<th>vs Level Mean</th>':''}</tr>
-  ${ranked.map(r=>`<tr class="${r.rank===1?'ra-best':''}"><td>${r.rank}</td><td style="text-align:left">${escapeHtml(r.cls.name)} <span class="small">(${escapeHtml(SAD_LV_SHORT[r.sect])})</span></td><td>${escapeHtml((school.classTeachers||{})[r.cls.id]||'—')}</td><td>${r.assessed} of ${r.enrolled}</td><td><b>${r.mean.toFixed(1)}%</b></td><td>${raBadge(school,r.cls.id,r.level.level)}</td><td>${chg(r)}</td><td>${r.sd.toFixed(1)}</td><td>${dv(r.mean-schoolMean)}</td>${multiSect?`<td>${dv(r.mean-sectMean[r.sect])}</td>`:''}</tr>`).join('')}
+  <table class="ra-table"><tr><th>Rank</th><th>Grade</th><th>Grade Teacher</th><th>Learners Assessed</th><th>${MH}</th><th>Level</th><th>Change vs previous term</th><th>Std Dev</th><th>vs School Mean</th>${multiSect?'<th>vs Level Mean</th>':''}</tr>
+  ${ranked.map(r=>`<tr class="${r.rank===1?'ra-best':''}"><td>${r.rank}</td><td style="text-align:left">${escapeHtml(r.cls.name)} <span class="small">(${escapeHtml(SAD_LV_SHORT[r.sect])})</span></td><td>${escapeHtml((school.classTeachers||{})[r.cls.id]||'—')}</td><td>${r.assessed} of ${r.enrolled}</td><td><b>${V(r)}</b></td><td>${raBadge(school,r.cls.id,r.level.level)}</td><td>${chg(r)}</td><td>${r.sd.toFixed(1)}</td><td>${dv(r.mean-schoolMean)}</td>${multiSect?`<td>${dv(r.mean-sectMean[r.sect])}</td>`:''}</tr>`).join('')}
   </table>${multiSect?'<p class="small">"vs School Mean" compares a grade to the whole school (all levels combined); "vs Level Mean" compares it only to other grades in its own level (Lower/Upper Primary, Junior, Senior), which is the fairer measure when the school spans more than one level.</p>':''}</div>
   ${streamHtml}
   <div class="ra-sec" style="margin-top:14px">${H('Performance Level Distribution')}
@@ -10907,16 +10963,16 @@ function runResultsAnalysis(){
   ${ranked.slice().sort((a,b)=>school.classes.indexOf(a.cls)-school.classes.indexOf(b.cls)).map(r=>subjLevelHTML(school, r.cls.id, r.areas, {tableClass:'ra-table', title:escapeHtml(r.cls.name), sub:`(${r.assessed} learner${r.assessed>1?'s':''} assessed)`})).join('')}
   </div>
   ${multiSect?`<div class="ra-sec" style="margin-top:14px">${H('Top Learners by Level')}<p class="small">Shown per school level rather than as one mixed list, since a Senior School mean % and a Lower Primary mean % aren't measuring the same thing.</p>
-  ${activeSects.map(k=>{ const top=all.filter(l=>l.sect===k).slice().sort((a,b)=>b.mean-a.mean).slice(0,5), an2=hasAssessNo(top,l=>l.s);
-    return top.length?lvlH('',k)+`<table class="ra-table"><tr><th>#</th><th>Adm No.</th>${assessTh(an2)}<th>Name</th><th>Grade</th><th>Mean %</th><th>Level</th></tr>${top.map((l,i)=>`<tr><td>${i+1}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td>${assessTd(l.s,an2)}<td style="text-align:left">${escapeHtml(l.s.name)}</td><td>${escapeHtml(l.c)}</td><td><b>${l.mean.toFixed(1)}%</b></td><td>${raBadge(school,l.cid,l.lv)}</td></tr>`).join('')}</table>`:'';
+  ${activeSects.map(k=>{ const top=all.filter(l=>l.sect===k).slice().sort((a,b)=>b.sc-a.sc).slice(0,5), an2=hasAssessNo(top,l=>l.s);
+    return top.length?lvlH('',k)+`<table class="ra-table"><tr><th>#</th><th>Adm No.</th>${assessTh(an2)}<th>Name</th><th>Grade</th><th>${MH}</th><th>Level</th></tr>${top.map((l,i)=>`<tr><td>${i+1}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td>${assessTd(l.s,an2)}<td style="text-align:left">${escapeHtml(l.s.name)}</td><td>${escapeHtml(l.c)}</td><td><b>${V(l)}</b></td><td>${raBadge(school,l.cid,l.lv)}</td></tr>`).join('')}</table>`:'';
   }).join('')}
   </div>`:`<div class="ra-sec" style="margin-top:14px">${H('Top 10 Learners (whole school)')}
-  <table class="ra-table"><tr><th>Rank</th><th>Adm No.</th>${assessTh(hasAssessNo(all.slice(0,10), l=>l.s))}<th>Name</th><th>Grade</th><th>Mean %</th><th>Level</th></tr>
-  ${all.slice(0,10).map(l=>`<tr><td>${l.rank}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td>${assessTd(l.s,hasAssessNo(all.slice(0,10), x=>x.s))}<td style="text-align:left">${escapeHtml(l.s.name)}</td><td>${escapeHtml(l.c)}</td><td><b>${l.mean.toFixed(1)}%</b></td><td>${raBadge(school,l.cid,l.lv)}</td></tr>`).join('')}
+  <table class="ra-table"><tr><th>Rank</th><th>Adm No.</th>${assessTh(hasAssessNo(all.slice(0,10), l=>l.s))}<th>Name</th><th>Grade</th><th>${MH}</th><th>Level</th></tr>
+  ${all.slice(0,10).map(l=>`<tr><td>${l.rank}</td><td>${l.s.adm?escapeHtml(l.s.adm):'—'}</td>${assessTd(l.s,hasAssessNo(all.slice(0,10), x=>x.s))}<td style="text-align:left">${escapeHtml(l.s.name)}</td><td>${escapeHtml(l.c)}</td><td><b>${V(l)}</b></td><td>${raBadge(school,l.cid,l.lv)}</td></tr>`).join('')}
   </table></div>`}
   <div class="ra-sec" style="margin-top:14px">${H('Top 3 Learners per Grade')}
   <table class="ra-table"><tr><th>Grade</th><th>1st</th><th>2nd</th><th>3rd</th></tr>
-  ${ranked.map(r=>{ const t=r.lrn.slice().sort((a,b)=>b.mean-a.mean); return `<tr><td style="text-align:left">${escapeHtml(r.cls.name)}</td>${[0,1,2].map(i=>`<td>${t[i]?escapeHtml(t[i].s.name)+' — '+t[i].mean.toFixed(1)+'%':'—'}</td>`).join('')}</tr>`; }).join('')}
+  ${ranked.map(r=>{ const t=r.lrn.slice().sort((a,b)=>b.sc-a.sc); return `<tr><td style="text-align:left">${escapeHtml(r.cls.name)}</td>${[0,1,2].map(i=>`<td>${t[i]?escapeHtml(t[i].s.name)+' — '+V(t[i]):'—'}</td>`).join('')}</tr>`; }).join('')}
   </table></div>
   ${top10Html}
   ${topAreaHtml}
