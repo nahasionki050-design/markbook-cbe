@@ -1944,7 +1944,7 @@ function dedupeGradeNames(sc){
    "not received yet" once the app has been reloaded or was offline, so every deletion is written down:
    school.deleted = {classes:{id:stamp}, students:{id:stamp}}. A positive stamp = deleted at that time,
    a negative one = brought back at that time (restore point, undo). The latest stamp wins everywhere. */
-const TOMB_KINDS = ['classes','students'];
+const TOMB_KINDS = ['classes','students','exams'];   // exams too: a deleted exam must not come back from another device or the cloud
 function markDeleted(school, kind, ids){
   const d = school.deleted || (school.deleted = {}), m = d[kind] || (d[kind] = {}), now = Date.now();
   ids.forEach(id=>{ m[id] = now; });
@@ -8078,7 +8078,7 @@ function tplExamCard(school, e){
   return `<div class="card">
   <h2 style="border-bottom:none;padding-bottom:0;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;align-items:center;">
     <span>${escapeHtml(e.name)} <span class="small">— ${e.term} ${e.year} — ${cls?escapeHtml(cls.name):'-'}</span></span>
-    <button class="danger ghost" style="font-weight:400" onclick="delExam('${e.id}')">✕ Delete Exam</button>
+    <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="danger ghost" style="font-weight:400" onclick="delExam('${e.id}')">✕ Delete Exam</button>${examSiblings(school,e).length>1?`<button class="danger ghost" style="font-weight:400" onclick="delExam('${e.id}',true)" title="Delete this exam for every grade it was created in">✕ Delete in all ${examSiblings(school,e).length} grades</button>`:''}</span>
   </h2>
   <details style="margin:4px 0 10px">
     <summary class="small" style="cursor:pointer">✏️ Edit exam name / term / year</summary>
@@ -8510,11 +8510,32 @@ function updExamMaxMarks(examId,areaId,val){
   e.maxMarksByArea[areaId] = max;
   touchExam(e); saveDB(DB); renderDOS();
 }
-function delExam(id){
-  const school = currentSchool(); const e = school.exams.find(x=>x.id===id);
-  const warn = (e && e.resultsApproval==='approved') ? '\n\n⚠ This exam\'s results were already approved — deleting it permanently removes those official marks for every learner.' : '';
-  if(!confirm('Delete this exam and its recorded marks?'+warn)) return;
-  school.exams = school.exams.filter(x=>x.id!==id); delete school.marks[id]; saveDB(DB); renderDOS();
+// Exams created together for several grades share a name, term and year.
+function examSiblings(school, e){ return school.exams.filter(x=>x.name===e.name && x.term===e.term && x.year===e.year); }
+// Deleting an exam is recorded as a deletion (school.deleted.exams) so it stays deleted on every device and
+// after the next sync; its marks are removed from this device AND the cloud, and a restore point is taken first.
+function delExam(id, allGrades){
+  const school = currentSchool(); const e = school.exams.find(x=>x.id===id); if(!e) return;
+  const list = allGrades ? examSiblings(school, e) : [e], ids = list.map(x=>x.id);
+  const grades = list.map(x=>{ const c = school.classes.find(c=>c.id===x.classId); return c?c.name:'?'; });
+  const cells = ids.reduce((n,i)=>n+Object.values(school.marks[i]||{}).reduce((m,r)=>m+Object.values(r||{}).filter(v=>v!=null&&v!=='').length,0),0);
+  const appr = list.filter(x=>x.resultsApproval==='approved').length;
+  let msg = `Delete "${e.name}" (${e.term} ${e.year})${list.length>1?' for '+list.length+' grades: '+grades.join(', '):' for '+grades[0]}?`;
+  msg += cells ? `\n\n${cells} mark(s) already entered will be deleted on every device.` : '\n\nNo marks have been entered yet.';
+  if(appr) msg += `\n\n⚠ ${appr} of these ${appr>1?'have':'has'} approved results — official marks will be removed.`;
+  msg += '\n\nA restore point is saved first, so this can be undone from Backup & Restore.';
+  if(!confirm(msg)) return;
+  if(cells && !confirm(`Final check: permanently remove ${cells} mark(s) from ${list.length} grade(s)?`)) return;
+  try{ takeSnapshot('Before deleting exam "'+e.name+'"', {kind:'del-exam-'+ids.join(',')}); }catch(err){}
+  const code = session && session.schoolCode;
+  school.exams = school.exams.filter(x=>!ids.includes(x.id));
+  ids.forEach(i=>{ delete school.marks[i]; if(school.remarks) delete school.remarks[i]; });
+  markDeleted(school, 'exams', ids);
+  // forget marks waiting to upload for these exams, and clear their marks in the cloud
+  try{ Object.keys(markOutbox).forEach(k=>{ if(ids.includes(markOutbox[k].e)) delete markOutbox[k]; }); saveOutbox(); }catch(err){}
+  try{ if(syncState.enabled && fbDb && code && syncState.connectedCode===code) ids.forEach(i=>examMarksRef(code,i).remove().catch(err=>console.warn('Cloud marks delete failed',err))); }catch(err){}
+  saveDB(DB); renderDOS();
+  toast(list.length>1 ? `Deleted "${e.name}" for ${list.length} grades` : `Deleted "${e.name}"`);
 }
 
 /* --- Teachers & Permissions --- */
@@ -14185,7 +14206,7 @@ function tplHistory(school){
     const marksCell = comp.total ? `${comp.filled} of ${comp.total}${comp.filled<comp.total?' <span class="small">(incomplete)</span>':''}` : '<span class="small">-</span>';
     return `<tr><td>${escapeHtml(e.name)}</td><td>${c?escapeHtml(c.name):'-'}</td><td>${e.term} ${e.year}</td><td>${new Date(e.date).toLocaleDateString()}</td>
     <td>${entryBadge}</td><td>${approvalBadge}</td><td>${marksCell}</td>
-    <td><button class="ghost" onclick="dosTab='assess';renderDOS();setTimeout(()=>{qs('#asExam').value='${e.id}';viewClassAssessment('${e.id}')},50)">View</button> <button class="danger" onclick="delExam('${e.id}')">✕ Delete</button></td></tr>`;
+    <td><button class="ghost" onclick="dosTab='assess';renderDOS();setTimeout(()=>{qs('#asExam').value='${e.id}';viewClassAssessment('${e.id}')},50)">View</button> <button class="danger" onclick="delExam('${e.id}')">✕ Delete</button>${examSiblings(school,e).length>1?` <button class="danger ghost" onclick="delExam('${e.id}',true)">✕ All grades</button>`:''}</td></tr>`;
   }).join('') || '<tr><td colspan="8" class="small">No exams recorded yet.</td></tr>'}
   </table></div>`;
 }
