@@ -237,6 +237,45 @@ table.rc-table tr.rc-total td{background:#fdf6e5;font-weight:800;border-top:2px 
 .rc-meta b{color:var(--navy);}
 .rc-key{margin-top:12px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11.5px;color:#5a6b7c;border-top:1px dashed var(--border);padding-top:8px;}
 .rc-key b{color:var(--navy);}
+
+/* ---- Full report FORM: same content as the full report card, but a plain ruled form that fills the page ---- */
+.report-card.rc-form{border:0;border-radius:0;box-shadow:none;max-width:none;overflow:visible;background:#fff;color:#111}
+.report-card.rc-form .rc-topband{display:none}
+.report-card.rc-form .rc-body{padding:6px 2px}
+.report-card.rc-form .report-header{border-bottom:3px double #222;padding-bottom:6px;margin-bottom:10px}
+.report-card.rc-form .rc-doctitle{color:#111;letter-spacing:1.5px}
+.report-card.rc-form .rc-info{grid-template-columns:1fr auto;gap:0;border:1px solid #333;margin-bottom:10px}
+.report-card.rc-form .rc-info-left{gap:0}
+.report-card.rc-form .rc-photo{border:0;border-right:1px solid #333;border-radius:0;align-self:stretch;height:auto;min-height:100px}
+.report-card.rc-form .rc-info-grid{background:none;border:0;border-radius:0;padding:0;gap:0;font-size:13.5px}
+.report-card.rc-form .rc-info-grid>div{border-right:1px solid #333;border-bottom:1px solid #333;padding:5px 9px}
+.report-card.rc-form .rc-info-grid b{color:#111;font-weight:700}
+.report-card.rc-form .rc-overall-box{background:none;color:#111;border:0;border-radius:0;min-width:150px;padding:8px 12px}
+.report-card.rc-form .rc-overall-box .rc-grade{color:#111;font-size:30px}
+.report-card.rc-form .rc-overall-box .rc-sub{opacity:1}
+.report-card.rc-form .rc-table{width:100%;border-collapse:collapse}
+.report-card.rc-form .rc-table th,.report-card.rc-form .rc-table td{border:1px solid #333 !important;border-radius:0}
+.report-card.rc-form .rc-table th{background:#ececec !important;color:#111 !important;text-transform:uppercase;font-size:11.5px;letter-spacing:.3px}
+.report-card.rc-form .rc-table .rc-total td{background:#f4f4f4 !important;font-weight:800}
+.report-card.rc-form .rc-chart-label,.report-card.rc-form .rc-analysis h4,.report-card.rc-form .rc-pathway h4{color:#111;text-transform:uppercase;font-size:12.5px;letter-spacing:.6px;border-bottom:1.5px solid #222;padding-bottom:3px;margin:0 0 6px}
+.report-card.rc-form .rc-analysis,.report-card.rc-form .rc-pathway{border:0;border-radius:0;padding:0;margin-top:14px}
+.report-card.rc-form .rc-tiles{gap:0;border:1px solid #333}
+.report-card.rc-form .rc-tile{background:none;border-radius:0;border-right:1px solid #333;padding:6px}
+.report-card.rc-form .rc-tile:last-child{border-right:0}
+.report-card.rc-form .rc-tile b{color:#111}
+.report-card.rc-form .rc-pw-banner{background:none;color:#111;border:1px solid #333;border-radius:0}
+.report-card.rc-form .rc-pw-best td{background:#f0f0f0}
+.report-card.rc-form .rc-remark{background:none;border:1px solid #333;border-radius:0;min-height:54px;margin-top:14px;background-image:repeating-linear-gradient(transparent 0 25px,#bbb 25px 26px)}
+.report-card.rc-form .rc-note{background:none;border:1px dashed #555;border-radius:0;color:#111}
+.report-card.rc-form .rc-meta{border:1px solid #333;padding:6px 9px;color:#111}
+.report-card.rc-form .rc-meta b{color:#111}
+.report-card.rc-form .rc-sigrow .sig-line{border-top:1px solid #222}
+.report-card.rc-form .rc-stamp{border-radius:0;border-color:#555}
+.report-card.rc-form .rc-key{border-top:1px solid #333;color:#222}
+.report-card.rc-form .rc-key b{color:#111}
+.report-card.rc-form .rc-footer{color:#777}
+@media (max-width:600px){ .report-card.rc-form .rc-info{grid-template-columns:1fr} .report-card.rc-form .rc-overall-box{border-top:1px solid #333} }
+@media print{ .report-card.rc-form{border:0 !important;box-shadow:none} }
 .chip{display:inline-block;background:#e7edf5;padding:3px 9px;border-radius:12px;font-size:11px;margin:2px;font-weight:600;color:var(--navy);}
 canvas{max-width:100%;}
 .close-x{float:right;cursor:pointer;font-weight:800;color:#b23b3b;}
@@ -3363,16 +3402,16 @@ function renderLogin(){
       // field or button. Restyled to the same identifier-first, then-reveal flow: the
       // admission number stands in for "username" as the first thing they type.
       f.innerHTML = `
-        <p class="login-sub">Please enter your child's admission number to access their results.</p>
+        <p class="login-sub">Enter your child's admission number (or assessment number) to view their results.</p>
         <div id="loginStep1">
           ${prefillCode ? `<input type="hidden" id="pcode" value="${escapeHtml(prefillCode)}">` : `<div class="login-field plain"><input id="pcode" placeholder="School Code" maxlength="20"></div>`}
-          <div class="login-field">${HASH_ICO}<input class="login-id-field" id="padm" placeholder="Admission Number" value="${escapeHtml(qp.adm||'')}" onkeydown="if(event.key==='Enter')loginStep2()"></div>
+          <div class="login-field">${HASH_ICO}<input class="login-id-field" id="padm" placeholder="Admission / Assessment Number" value="${escapeHtml(qp.adm||'')}" onkeydown="if(event.key==='Enter')loginStep2()"></div>
           <button class="login-continue" onclick="loginStep2()">Continue</button>
         </div>
         <div id="loginStep2" style="display:none">
-          <p class="login-step-label">Admission No. <b id="loginWho"></b><a href="#" onclick="loginStepBack();return false;">Change</a></p>
-          <div class="login-field plain"><input id="pname" placeholder="Learner's Full Name (as registered at school)"></div>
-          <div class="login-field">${LOCK_ICO}<input id="ppin" placeholder="Parent PIN" inputmode="numeric" maxlength="8" onkeydown="if(event.key==='Enter')doParentLogin()"></div>
+          <p class="login-step-label">Number <b id="loginWho"></b><a href="#" onclick="loginStepBack();return false;">Change</a></p>
+          <div class="login-field plain"><input id="pname" placeholder="Learner's name (as registered at school)"></div>
+          <div class="login-field">${LOCK_ICO}<input id="ppin" placeholder="Parent PIN (if your school gave you one)" inputmode="numeric" maxlength="8" onkeydown="if(event.key==='Enter')doParentLogin()"></div>
           ${syncFieldHtml(qp, false)}
           <button class="login-continue" id="loginBtn" onclick="doParentLogin()">View Report</button>
         </div>
@@ -3753,16 +3792,31 @@ async function doSadminLogin(){
 // or a school notice could plausibly leak, but the PIN is never printed anywhere public and
 // is only ever handed to the parent directly — so guessing all three together is far harder
 // than guessing any one or two. All must match the same learner record.
-function parentCandidateMatches(s, norm, nameInput, admInput, pinInput){
-  if(!s.adm || !s.parentPin) return false; // PIN not yet set up for this learner — never a valid match
-  return norm(s.adm)===norm(admInput) && norm(s.name)===norm(nameInput) && norm(s.parentPin)===norm(pinInput);
+// The School Admin decides (Parent Login settings): whether a PIN is required, which number parents
+// use (Admission No., Assessment No. or either) and, when the PIN is off, whether part of the name is enough.
+const pWords = n => String(n||'').toLowerCase().replace(/[^a-z\s'-]/g,' ').split(/\s+/).filter(w=>w.length>1);
+function parentNameOk(regName, typed, mode){
+  const R = pWords(regName), T = pWords(typed); if(!T.length) return false;
+  if(mode==='full'){ const a=R.slice().sort().join(' '), b=T.slice().sort().join(' '); return a===b; }   // every name, any order
+  return T.every(w=>R.includes(w)) && T.some(w=>w.length>=3);                                            // any one or more of the learner's names
+}
+function parentCandidateMatches(s, norm, nameInput, admInput, pinInput, school){
+  school = school || {};
+  const idm = school.parentIdMode || 'adm', id = norm(admInput).replace(/\s+/g,'');
+  const idOk = !!id && ((idm!=='assess' && s.adm && norm(s.adm).replace(/\s+/g,'')===id) || (idm!=='adm' && s.assessNo && norm(s.assessNo).replace(/\s+/g,'')===id));
+  if(!idOk) return false;
+  if(school.parentPinRequired!==false){
+    if(!s.parentPin) return false; // PIN not yet set up for this learner — never a valid match
+    return norm(s.parentPin)===norm(pinInput) && parentNameOk(s.name, nameInput, 'full');
+  }
+  return parentNameOk(s.name, nameInput, school.parentNameMode || 'part');
 }
 async function doParentLogin(){
   const code = qs('#pcode').value.trim();
   const nameInput = qs('#pname').value.trim();
   const admInput = qs('#padm').value.trim();
   const pinInput = qs('#ppin').value.trim();
-  if(!code || !nameInput || !admInput || !pinInput){ qs('#loginMsg').innerHTML='<div class="msg err">Enter the school code, learner\'s full name, admission number, and your Parent PIN.</div>'; return; }
+  if(!code || !nameInput || !admInput){ qs('#loginMsg').innerHTML='<div class="msg err">Enter the school code, admission/assessment number and the learner\'s name.</div>'; return; }
   setLoginBusy(true, 'Looking up…');
   const norm = s => String(s||'').trim().toLowerCase();
   const config = resolveLoginSyncConfig(code);
@@ -3770,7 +3824,7 @@ async function doParentLogin(){
   // now start at the same moment instead of one after the other. The lockout result is still checked
   // BEFORE anything is shown or any session is created, so the protection is unchanged.
   const _cachedFull0 = DB.schools[code];
-  const _hasCachedMatch = !!(_cachedFull0 && _cachedFull0.students.find(s => parentCandidateMatches(s, norm, nameInput, admInput, pinInput)));
+  const _hasCachedMatch = !!(_cachedFull0 && _cachedFull0.students.find(s => parentCandidateMatches(s, norm, nameInput, admInput, pinInput, _cachedFull0)));
   let lookupP = null;
   if(config && !_hasCachedMatch){
     qs('#loginMsg').innerHTML='<div class="msg ok">Looking up learner…</div>';
@@ -3790,7 +3844,7 @@ async function doParentLogin(){
   // Fast path: a device that already holds this school locally (e.g. shared with staff,
   // or looked up before) can resolve the learner without a network round trip.
   const cachedFull = DB.schools[code];
-  const cachedMatch = cachedFull && cachedFull.students.find(s => parentCandidateMatches(s, norm, nameInput, admInput, pinInput));
+  const cachedMatch = cachedFull && cachedFull.students.find(s => parentCandidateMatches(s, norm, nameInput, admInput, pinInput, cachedFull));
   if(cachedMatch){
     const access = (await accessWithFreshCheck(code, cachedFull)).access;
     if(!access.ok){ setLoginBusy(false); qs('#loginMsg').innerHTML=`<div class="msg err">${escapeHtml(access.msg)}</div>`; return; }
@@ -3822,7 +3876,8 @@ async function doParentLogin(){
   const access = (await accessWithFreshCheck(code, fullSchool)).access;
   if(!access.ok){ setLoginBusy(false); qs('#loginMsg').innerHTML=`<div class="msg err">${escapeHtml(access.msg)}</div>`; return; }
   if(fullSchool.parentPortalEnabled===false){ setLoginBusy(false); qs('#loginMsg').innerHTML='<div class="msg err">The Parent Portal has been closed by the school. Please contact the school directly for results.</div>'; return; }
-  const student = fullSchool.students.find(s => parentCandidateMatches(s, norm, nameInput, admInput, pinInput));
+  if(fullSchool.parentPinRequired!==false && !pinInput){ setLoginBusy(false); qs('#loginMsg').innerHTML='<div class="msg err">This school uses Parent PINs — please enter the PIN the school gave you.</div>'; return; }
+  const student = fullSchool.students.find(s => parentCandidateMatches(s, norm, nameInput, admInput, pinInput, fullSchool));
   if(!student){
     recordParentFailure(code, config);
     setLoginBusy(false);
@@ -8926,12 +8981,53 @@ let sadminTab = 'dashboard';
 function gotoSadminTab(k){ acctEdit = null; sadminTab = k; document.body.classList.remove('dos-menu-open'); renderSadmin(); window.scrollTo(0,0); }
 function rerenderRole(){ if(session && session.role==='sadmin') renderSadmin(); else if(session && session.role==='finance') renderFinance(); else renderDOS(); }
 function portalUrl(code, key, extra){ return location.origin + location.pathname + `?school=${code}` + (key?`&p=${key}`:'') + (extra||''); }
+/* ---- School Admin: Parent Login settings (PIN on/off, which number, how much of the name) ---- */
+function parentLoginRuleText(school){
+  const id = {adm:'admission no.', assess:'assessment no.', either:'admission or assessment no.'}[school.parentIdMode||'adm'];
+  return school.parentPinRequired!==false ? `${id} + full name + Parent PIN` : `${id} + ${(school.parentNameMode||'part')==='full'?'full name':'part or full name'} (no PIN)`;
+}
+function sadParentLoginHTML(school){
+  const on = school.parentPinRequired!==false, idm = school.parentIdMode||'adm', nm = school.parentNameMode||'part', S = school.students;
+  const noPin = S.filter(x=>!x.parentPin).length, noAdm = S.filter(x=>!x.adm).length, noAs = S.filter(x=>!x.assessNo).length;
+  const need = idm==='adm'?noAdm:idm==='assess'?noAs:S.filter(x=>!x.adm&&!x.assessNo).length;
+  const opt=(v,cur,t)=>`<option value="${v}" ${v===cur?'selected':''}>${t}</option>`;
+  const stat=(v,t,bad)=>`<div style="flex:1;min-width:140px;background:${bad?'#fff6e5':'#f7f9fc'};border:1px solid var(--border);border-radius:9px;padding:9px 11px"><div class="small">${t}</div><div style="font-size:18px;font-weight:800;color:var(--navy)">${v}</div></div>`;
+  return `<div class="card"><h2>🔐 Parent Login</h2>
+  <p class="small">Decide how parents sign in to the Parent Portal to see results. Changes apply on every device as soon as they sync.</p>
+  ${school.parentPortalEnabled===false?'<p class="msg err">🔒 The Parent Portal is currently closed — no parent can sign in. It can be reopened below.</p>':''}
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="plPortal" ${school.parentPortalEnabled!==false?'checked':''} style="width:auto"> Parent Portal open</label>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:8px"><input type="checkbox" id="plPin" ${on?'checked':''} style="width:auto" onchange="qs('#plNameRow').style.display=this.checked?'none':''"> Require Parent PIN</label>
+  <p class="small"><b>On (safer):</b> number + full name + PIN. <b>Off (easier):</b> number + name only, no PIN. With the PIN off, anyone who knows a learner's number and name can see that learner's results, so only turn it off if your school is comfortable with that.</p>
+  <div class="row">
+    <div><label>Number parents type</label><select id="plId">${opt('adm',idm,'Admission No.')}${opt('assess',idm,'Assessment No.')}${opt('either',idm,'Either Admission or Assessment No.')}</select></div>
+    <div id="plNameRow" style="${on?'display:none':''}"><label>Learner's name (when PIN is off)</label><select id="plName">${opt('part',nm,'Part or full name (any one name)')}${opt('full',nm,'Full name (all names, any order)')}</select></div>
+  </div>
+  <div class="flexbtns"><button onclick="saveParentLogin()">💾 Save Parent Login Settings</button></div>
+  <p class="small" style="margin-top:10px">Parents now sign in with: <b>${escapeHtml(parentLoginRuleText(school))}</b>. Names are not case-sensitive. Repeated wrong attempts lock the school's parent login for a while, with or without PINs.</p>
+  <div class="row" style="margin-top:6px">${stat(S.length,'Learners')}${stat(need,'Missing the number parents type',need>0)}${stat(noPin,'Without a Parent PIN',on&&noPin>0)}</div>
+  ${need?`<p class="small">⚠ ${need} learner(s) have no ${idm==='assess'?'Assessment No.':idm==='adm'?'Admission No.':'Admission or Assessment No.'}, so their parents cannot sign in. Ask the DOS to add them in Learners.</p>`:''}
+  ${on&&noPin?`<div class="flexbtns"><button class="ghost" onclick="sadFillPins()">🔁 Generate PINs for the ${noPin} learner(s) without one</button></div>`:''}
+  ${on?'<p class="small">PINs can be viewed, changed and printed by the DOS in Learners. Hand each PIN only to that learner\'s parent.</p>':''}
+  </div>`;
+}
+function saveParentLogin(){
+  const school = currentSchool(), pin = !!qs('#plPin').checked;
+  if(!pin && school.parentPinRequired!==false && !confirm('Turn off Parent PINs?\n\nParents will sign in with the learner\'s number and name only. Anyone who knows these could view that learner\'s results.')) return;
+  school.parentPinRequired = pin; school.parentIdMode = qs('#plId').value; school.parentNameMode = qs('#plName').value;
+  school.parentPortalEnabled = !!qs('#plPortal').checked;
+  saveDB(DB); renderSadmin(); toast('Parent login settings saved');
+}
+function sadFillPins(){
+  const school = currentSchool(), missing = school.students.filter(x=>!x.parentPin); if(!missing.length) return;
+  if(!confirm(`Generate a Parent PIN for ${missing.length} learner(s)? Existing PINs are not changed.`)) return;
+  missing.forEach(x=>{ x.parentPin = genParentPin(); }); saveDB(DB); renderSadmin(); toast(`Generated ${missing.length} PIN(s)`);
+}
 function renderSadmin(){
   const school = currentSchool(); const me = school.sadmins.find(x=>x.id===session.userId);
   if(!me){ logout(); setTimeout(()=>toast('Your admin account is no longer available','err'),50); return; }
   const links = [['🎓 DOS Portal', portalUrl(school.code,DOS_ACCESS_KEY),'Academics: marks, learners, results & announcements SMS. The DOS creates teacher accounts and gets the teacher link.'],
     ['💰 Finance Portal', portalUrl(school.code,FINANCE_ACCESS_KEY),'Fees, payments & receipts, SMS credit balance and top-ups.'],
-    ['👨‍👩‍👧 Parent Portal', portalUrl(school.code,null,'&role=parent'),'Parents view their child\'s reports with name + admission no. + PIN.']];
+    ['👨‍👩‍👧 Parent Portal', portalUrl(school.code,null,'&role=parent'),'Parents view their child\'s reports with '+parentLoginRuleText(school)+'.']];
   const stat=(v,t)=>`<div style="flex:1;min-width:120px;background:#f7f9fc;border:1px solid var(--border);border-radius:9px;padding:9px 11px"><div class="small">${t}</div><div style="font-size:18px;font-weight:800;color:var(--navy)">${v}</div></div>`;
   const nStu = school.students.length, nTea = school.teachers.length;
   const P = {
@@ -8947,6 +9043,7 @@ function renderSadmin(){
   ${sadAcctTableHTML('dos', school.dos)}</div>
   `,
     teachers: sadminTeachersHTML(school),
+    parentlogin: sadParentLoginHTML(school),
     staffing: sadminStaffingHTML(school),
     checks: sadminChecksHTML(school),
     messages: tplSadminMessages(school, me),
@@ -8959,7 +9056,7 @@ function renderSadmin(){
   `,
     admins: `<div class="card"><h2>🏫 School Admin Accounts</h2><div class="row"><div><label>Name</label><input id="saName"></div><div><label>Username</label><input id="saUser"></div><div><label>Password</label><input id="saPass" placeholder="blank = auto-generate"></div><div style="align-self:flex-end"><button onclick="addSadminAcct()">➕ Add</button></div></div>
   <table style="margin-top:10px"><tr><th>Name</th><th>Username</th><th>Can send SMS</th><th>Actions</th></tr>${school.sadmins.map(a=>`<tr><td>${escapeHtml(a.name)}</td><td>${escapeHtml(a.username)}${a.id===me.id?' <span class="small">(you)</span>':''}</td><td>${a.id===me.id?(a.canMessage===false?'<span class="badge BE">No</span>':'<span class="badge EE">Yes</span>'):`<button class="ghost" onclick="sadToggleMsgPerm('${a.id}')">${a.canMessage===false?'🔒 No — tap to allow':'✅ Yes — tap to block'}</button>`}</td><td><button class="ghost" onclick="resetSadminAcct('${a.id}')">🔑 Reset Password</button> ${a.id===me.id?'':`<button class="danger" onclick="delSadminAcct('${a.id}')">✕</button>`}</td></tr>`).join('')}</table></div>`};
-  const menu = [{group:'Overview', items:[['dashboard','🏠 Dashboard'],['teachers','👩‍🏫 Teachers'],['links','🔗 Portal Links']]},{group:'Messaging', items:[['messages','💬 Message Parents'],['staffsms','📨 Message Staff']]},{group:'Notices & staff', items:[['notices','📢 Notice Board'],['duty','🗓 Duty Rota'],['staffatt','🧾 Staff Attendance'],['staffrec','🪪 Staff Records (TSC No.)']]},{group:'Reports & tools', items:[['staffing','📊 Enrolment & Staffing'],['checks','✅ Needs Attention']]},{group:'Accounts', items:[['dos','🎓 DOS Accounts'],['finance','💰 Finance Accounts'],['admins','🏫 School Admins']]}];
+  const menu = [{group:'Overview', items:[['dashboard','🏠 Dashboard'],['teachers','👩‍🏫 Teachers'],['links','🔗 Portal Links'],['parentlogin','🔐 Parent Login']]},{group:'Messaging', items:[['messages','💬 Message Parents'],['staffsms','📨 Message Staff']]},{group:'Notices & staff', items:[['notices','📢 Notice Board'],['duty','🗓 Duty Rota'],['staffatt','🧾 Staff Attendance'],['staffrec','🪪 Staff Records (TSC No.)']]},{group:'Reports & tools', items:[['staffing','📊 Enrolment & Staffing'],['checks','✅ Needs Attention']]},{group:'Accounts', items:[['dos','🎓 DOS Accounts'],['finance','💰 Finance Accounts'],['admins','🏫 School Admins']]}];
   const quick = portalQuick('gotoSadminTab',[['messages','💬 Message Parents'],['staffsms','📨 Message Staff'],['teachers','👩‍🏫 Teachers'],['notices','📢 Notices'],['duty','🗓 Duty'],['staffatt','🧾 Attendance'],['staffrec','🪪 Staff Records'],['staffing','📊 Enrolment'],['checks','✅ Needs Attention'],['links','🔗 Portal Links'],['dos','🎓 DOS'],['finance','💰 Finance'],['admins','🏫 Admins']]);
   app.innerHTML = portalShell({menu, tab:sadminTab, goto:'gotoSadminTab', side:school.name, headName:me.name, headSub:'School Admin · '+school.name}) + (sadminTab==='dashboard' ? P.dashboard + quick : (P[sadminTab]||P.dashboard));
 }
@@ -13282,6 +13379,7 @@ function tplReportsPicker(school){
     ${genderPickerHTML('repGender')}
     <div><label>Report style</label><select id="repStyle" onchange="storageSet('reportStyle',this.value)">
       <option value="full" ${reportStyle()==='full'?'selected':''}>Full report card</option>
+      <option value="form" ${reportStyle()==='form'?'selected':''}>Full report form (plain, full page)</option>
       <option value="slip-points" ${reportStyle()==='slip-points'?'selected':''}>Results slip — points only</option>
       <option value="slip-marks" ${reportStyle()==='slip-marks'?'selected':''}>Results slip — marks &amp; points</option>
     </select></div>
@@ -13506,7 +13604,7 @@ function rcDedupeImages(html, urls){
   urls.forEach(d=>{ if(d && typeof d==='string' && d.length>200 && html.indexOf(d)>-1) html = html.split(d).join(rcBlobUrl(d)); });
   return html;
 }
-function reportStyle(){ const v = storageGet('reportStyle'); return (v==='slip-points'||v==='slip-marks') ? v : 'full'; }
+function reportStyle(){ const v = storageGet('reportStyle'); return (v==='slip-points'||v==='slip-marks'||v==='form') ? v : 'full'; }
 // Simple one-page results slip in the style of a national results slip: learner details, one row per
 // learning area with Performance Level, Points and Description (plus Marks when chosen), a total row,
 // and pathway scores for grades that show pathways. Nothing else.
@@ -13564,7 +13662,8 @@ function buildSlipHTML(school, sid, examId, withMarks){
   return {html, chartId:null, historyPoints:[]};
 }
 function buildReportHTML(school, sid, examId){
-  { const st = reportStyle(); if(st!=='full') return buildSlipHTML(school, sid, examId, st==='slip-marks'); }
+  const _isForm = reportStyle()==='form';   // same full content, laid out as a plain ruled form across the page
+  { const st = reportStyle(); if(st!=='full' && st!=='form') return buildSlipHTML(school, sid, examId, st==='slip-marks'); }
   const student = school.students.find(s=>s.id===sid);
   const exam = school.exams.find(e=>e.id===examId);
   const cls = school.classes.find(c=>c.id===exam.classId) || {id:exam.classId, name:'—'};
@@ -13714,14 +13813,14 @@ function buildReportHTML(school, sid, examId){
     <div class="small" style="margin-top:3px">${partial?'Pathway scores use only the learning areas marked so far (unmarked areas in italics). ':''}Guidance from this assessment only — the final pathway choice also considers the learner's interests, talents and career goals.</div></div>`;
   })();
   let html = `
-  <div class="report-card print-only-block">
+  <div class="report-card${_isForm?' rc-form':''} print-only-block">
     <div class="rc-scale">
     <div class="rc-topband"></div>
     <div class="rc-body">
     <div class="report-header">
       ${schoolHeaderTop(school)}
       ${schoolContactLine(school)}
-      <p class="rc-doctitle">Learner Progress Report</p>
+      <p class="rc-doctitle">Learner Progress Report${_isForm?' Form':''}</p>
       <p class="small">${escapeHtml(exam.name)} &nbsp;·&nbsp; ${exam.term} ${exam.year}</p>
       <p class="rc-code">School Code: ${school.code}</p>
     </div>
