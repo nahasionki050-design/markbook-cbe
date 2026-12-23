@@ -9976,9 +9976,10 @@ function tplTeacherAssessPicker(school, myClasses){
   <div id="assessArea"></div>
   <div class="card" style="margin-top:14px"><h2 class="no-print">📊 Cumulative End-Term Sheet</h2>
   <div class="row no-print">
-    <div><label>Grade</label><select id="cumClass">${classOpts}</select></div>
-    <div><label>Term</label><select id="cumTerm"><option>Term 1</option><option>Term 2</option><option>Term 3</option></select></div>
-    <div><label>Year</label><input id="cumYear" type="number" value="${new Date().getFullYear()}"></div>
+    <div><label>Grade</label><select id="cumClass" onchange="cumExamPickRender()">${classOpts}</select></div>
+    <div><label>Term</label><select id="cumTerm" onchange="cumExamPickRender()"><option>Term 1</option><option>Term 2</option><option>Term 3</option></select></div>
+    <div><label>Year</label><input id="cumYear" type="number" value="${new Date().getFullYear()}" onchange="cumExamPickRender()"></div>
+    <div id="cumExamPick" class="no-print" style="flex-basis:100%;width:100%;grid-column:1/-1"></div><img alt="" width="1" height="1" style="display:none" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" onload="cumExamPickRender()">
     ${genderPickerHTML('cumGender')}<div style="align-self:flex-end"><button onclick="runCumSheet()">Generate Cumulative Sheet</button></div>
     ${combineBoxesHTML('cumCombo', myClasses, 'cumClass', false)}
   </div>
@@ -10395,9 +10396,10 @@ function tplAssessPicker(school){
   <div id="assessArea"></div>
   <div class="card" style="margin-top:14px"><h2 class="no-print">📊 Cumulative End-Term Sheet</h2>
   <div class="row no-print">
-    <div><label>Grade</label><select id="cumClass">${school.classes.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select></div>
-    <div><label>Term</label><select id="cumTerm"><option>Term 1</option><option>Term 2</option><option>Term 3</option></select></div>
-    <div><label>Year</label><input id="cumYear" type="number" value="${new Date().getFullYear()}"></div>
+    <div><label>Grade</label><select id="cumClass" onchange="cumExamPickRender()">${school.classes.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select></div>
+    <div><label>Term</label><select id="cumTerm" onchange="cumExamPickRender()"><option>Term 1</option><option>Term 2</option><option>Term 3</option></select></div>
+    <div><label>Year</label><input id="cumYear" type="number" value="${new Date().getFullYear()}" onchange="cumExamPickRender()"></div>
+    <div id="cumExamPick" class="no-print" style="flex-basis:100%;width:100%;grid-column:1/-1"></div><img alt="" width="1" height="1" style="display:none" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" onload="cumExamPickRender()">
     ${genderPickerHTML('cumGender')}<div style="align-self:flex-end"><button onclick="runCumSheet()">Generate Cumulative Sheet</button></div>
     ${combineBoxesHTML('cumCombo', school.classes.map(c=>c.id), 'cumClass', false)}
   </div>
@@ -10600,16 +10602,39 @@ function viewClassAssessment(examId, targetId){
   <div class="flexbtns no-print">${inkPick()}<button class="gold" onclick="printSection('${printId}')">🖨 Print</button></div>
   </div>`;
 }
+/* ---- Cumulative sheet: tick which exams to include, and (optionally) how much each one counts ---- */
+function cumExamPickRender(){
+  const box = qs('#cumExamPick'); if(!box || !qs('#cumClass')) return;
+  const school = currentSchool(), cid = qs('#cumClass').value, term = qs('#cumTerm').value, year = Number(qs('#cumYear').value);
+  const exams = school.exams.filter(e=>e.classId===cid && e.term===term && e.year===year);
+  box.dataset.ready = '1';
+  if(!exams.length){ box.innerHTML = '<p class="small">No exams recorded for this grade, term and year yet.</p>'; return; }
+  const row = e=>{
+    const L = studentsForExam(school, e), M = school.marks[e.id]||{}, done = L.filter(s=>Object.keys(M[s.id]||{}).length).length;
+    return `<label style="display:flex;gap:8px;align-items:center;background:#f7f9fc;border:1px solid var(--border);border-radius:9px;padding:7px 10px;margin:0;font-weight:600">
+      <input type="checkbox" class="cep" data-n="${escapeHtml(e.name)}" checked style="width:auto">
+      <span style="flex:1">${escapeHtml(e.name)} <span class="small" style="font-weight:400">· ${done} of ${L.length} learners have marks</span></span>
+      <span class="small" style="font-weight:400">Weight</span><input type="number" class="cepw" data-n="${escapeHtml(e.name)}" value="1" min="0" step="any" style="width:64px"></label>`; };
+  box.innerHTML = `<label>Exams to include in the cumulative sheet</label>
+    <div style="display:grid;gap:6px;margin:4px 0">${exams.map(row).join('')}</div>
+    <p class="small" style="margin:4px 0"><a href="#" onclick="cumPickAll(true);return false">Tick all</a> · <a href="#" onclick="cumPickAll(false);return false">Untick all</a> — Marks are averaged across the ticked exams. <b>Weight</b> is optional: leave every weight at 1 for a simple average, or enter e.g. 30, 30, 40 so an exam counts for more.</p>`;
+}
+function cumPickAll(on){ qsa('#cumExamPick .cep').forEach(x=>{ x.checked = on; }); }
+function cumPickedNames(){ const b = qs('#cumExamPick'); return (b && b.dataset.ready) ? qsa('#cumExamPick .cep').filter(x=>x.checked).map(x=>x.dataset.n) : null; }   // null = picker not shown, use every exam
+function cumPickExams(exams){ const n = cumPickedNames(); return n===null ? exams : exams.filter(e=>n.includes(e.name)); }
+function cumWeight(name){ const w = qsa('#cumExamPick .cepw').find(x=>x.dataset.n===name); const v = w ? Number(w.value) : 1; return v>=0 ? v : 1; }
+function cumExamLabel(exams){ const ws = exams.map(e=>cumWeight(e.name)), uneven = new Set(ws).size>1; return exams.map((e,i)=>escapeHtml(e.name)+(uneven?` (weight ${ws[i]})`:'')).join(', ') + (uneven?' — weighted average':''); }
 function viewCumulative(){
   const school = currentSchool();
   const classId = qs('#cumClass').value, term = qs('#cumTerm').value, year = Number(qs('#cumYear').value);
   if(teacherDenied('canPrintAssess', classId)) return;
   const scoped = !!(session && session.role==='teacher') && !teacherSeesAll(classId,'canPrintAssess');
-  const exams = school.exams.filter(e=>e.classId===classId && e.term===term && e.year===year);
+  const termExams = school.exams.filter(e=>e.classId===classId && e.term===term && e.year===year), exams = cumPickExams(termExams);
   const learners = unionStudents(exams.flatMap(ex=>studentsForExam(school, ex)));
   const areas = visibleAreas(school, classId, 'canPrintAssess');
   const cls = school.classes.find(c=>c.id===classId);
-  if(exams.length===0){ qs('#cumArea').innerHTML = '<p class="small">No exams recorded for this term/year yet.</p>'; return; }
+  if(termExams.length===0){ qs('#cumArea').innerHTML = '<p class="small">No exams recorded for this term/year yet.</p>'; return; }
+  if(exams.length===0 || exams.every(e=>cumWeight(e.name)===0)){ qs('#cumArea').innerHTML = '<p class="msg err">Tick at least one exam (with a weight above 0) to build the cumulative sheet.</p>'; return; }
   let rows = learners.map(s=>{
     let grandTotalPct=0, grandTotalPts=0;
     const cells = areas.map(a=>{
@@ -10618,7 +10643,7 @@ function viewCumulative(){
       exams.forEach(ex=>{
         const max = ex.maxMarksByArea[a.id] ?? 100;
         const score = (school.marks[ex.id]||{})[s.id]?.[a.id];
-        if(score!=null){ sumPct += pctOf(score,max); n++; }
+        if(score!=null){ const w = cumWeight(ex.name); sumPct += w*pctOf(score,max); n += w; }
       });
       const avgPct = n? sumPct/n : null;
       if(avgPct!=null){ grandTotalPct += avgPct; grandTotalPts += gradeFor(school,avgPct,classId).points; }
@@ -10642,7 +10667,7 @@ function viewCumulative(){
   });
   const classTotalAvg = rows.length? rows.reduce((s,r)=>s+r.totalMarks,0)/rows.length : 0;
   const classTop = rows.length? Math.max.apply(null, rows.map(r=>r.totalMarks)) : 0;
-  const examNames = exams.map(e=>escapeHtml(e.name)).join(', ');
+  const examNames = cumExamLabel(exams);
   const classMeanPct = rows.length? rows.reduce((s,r)=>s+r.meanPct,0)/rows.length : 0;
   const classMeanG = gradeFor(school,classMeanPct,classId);
   const keyTable = gradingFor(school, classId);
@@ -10650,7 +10675,7 @@ function viewCumulative(){
   const an = hasAssessNo(rows, r=>r.s);
   qs('#cumArea').innerHTML = `
   <div class="print-only-block">
-  <div class="report-header">${schoolHeaderTop(school)}${schoolContactLine(school)}<p>Cumulative Assessment — ${term} ${year} — ${escapeHtml(cls.name)}</p><p class="small">${exams.length} exam(s) counted: ${examNames}. Each learning area shows the learner's average % across these exams; <b>Total Marks</b> is the sum of those averages, and Position follows Total Marks (highest first).</p>${genderNote(gm)}${rows.some(r=>r.cells.includes('NA'))?'<p class="small">N/A = learner does not take that learning area; their mean uses only the areas they take.</p>':''}<p class="small">Based on ${exams.length} exam(s): ${exams.map(e=>escapeHtml(e.name)).join(', ')}</p><p class="small">Class Teacher: ${escapeHtml(classTeacher)}</p>${scoped?'<p class="small">Assigned learning area(s) only — mean, points and position are based on these.</p>':''}${school.requireApproval && exams.some(e=>e.resultsApproval!=='approved')?'<p class="small">⚠ Provisional — includes exam(s) not yet approved.</p>':''}</div>
+  <div class="report-header">${schoolHeaderTop(school)}${schoolContactLine(school)}<p>Cumulative Assessment — ${term} ${year} — ${escapeHtml(cls.name)}</p><p class="small">${exams.length} exam(s) counted: ${examNames}. Each learning area shows the learner's average % across these exams; <b>Total Marks</b> is the sum of those averages, and Position follows Total Marks (highest first).</p>${genderNote(gm)}${rows.some(r=>r.cells.includes('NA'))?'<p class="small">N/A = learner does not take that learning area; their mean uses only the areas they take.</p>':''}<p class="small">Class Teacher: ${escapeHtml(classTeacher)}</p>${scoped?'<p class="small">Assigned learning area(s) only — mean, points and position are based on these.</p>':''}${school.requireApproval && exams.some(e=>e.resultsApproval!=='approved')?'<p class="small">⚠ Provisional — includes exam(s) not yet approved.</p>':''}</div>
   <table><tr><th>Pos</th><th>Adm No.</th>${assessTh(an)}<th>Name</th><th>Sex</th>${areas.map(a=>`<th>${escapeHtml(a.name)} (avg %)</th>`).join('')}<th>Total Marks</th><th>Mean %</th><th>Total Pts</th><th>Level</th></tr>
   ${groupedRowsHTML(rows, gm, 8+areas.length+(an?1:0), r=>r.s, r=>{const g=gradeFor(school,r.meanPct,classId);return `<tr><td>${r.position}</td><td>${r.s.adm?escapeHtml(r.s.adm):'—'}</td>${assessTd(r.s,an)}<td>${escapeHtml(r.s.name)}</td><td>${r.s.gender==='M'?'M':r.s.gender==='F'?'F':''}</td>
     ${r.cells.map(c=>`<td>${c==='NA'?'N/A':(c!=null?Math.round(c):'-')}</td>`).join('')}
@@ -10772,7 +10797,7 @@ function viewCombinedCumulative(){
   const ids = [...new Set([cid0, ...comboChecked('cumCombo')])].filter(id=>school.classes.some(c=>c.id===id));
   for(const id of ids){ if(teacherDenied('canPrintAssess', id)) return; }
   const parts = [], missing = [];
-  ids.forEach(id=>{ const cls = school.classes.find(c=>c.id===id), exams = school.exams.filter(e=>e.classId===id && e.term===term && e.year===year);
+  ids.forEach(id=>{ const cls = school.classes.find(c=>c.id===id), exams = cumPickExams(school.exams.filter(e=>e.classId===id && e.term===term && e.year===year));
     if(exams.length) parts.push({id, cls, exams, areas:visibleAreas(school,id,'canPrintAssess')}); else missing.push(cls.name); });
   if(parts.length<2){ qs('#cumArea').innerHTML = '<p class="small">Not enough streams have exams recorded for this term/year to combine.</p>'; return; }
   const scoped = !!(session && session.role==='teacher') && parts.some(p=>!teacherSeesAll(p.id,'canPrintAssess'));
@@ -10785,7 +10810,7 @@ function viewCombinedCumulative(){
       const cells = areas.map(a=>{
         if(!have.has(a.id) || !takesArea(school,s.id,a.id)) return 'NA';
         let sumPct=0, n=0;
-        p.exams.forEach(ex=>{ const max=ex.maxMarksByArea[a.id] ?? 100, sc=(school.marks[ex.id]||{})[s.id]?.[a.id]; if(sc!=null){ sumPct+=pctOf(sc,max); n++; } });
+        p.exams.forEach(ex=>{ const max=ex.maxMarksByArea[a.id] ?? 100, sc=(school.marks[ex.id]||{})[s.id]?.[a.id]; if(sc!=null){ const w=cumWeight(ex.name); sumPct+=w*pctOf(sc,max); n+=w; } });
         const avg = n ? sumPct/n : null;
         if(avg!=null){ grandTotalPct+=avg; grandTotalPts+=gradeFor(school,avg,p.id).points; }
         return avg;
@@ -10807,7 +10832,7 @@ function viewCombinedCumulative(){
   const exLine = parts.map(p=>escapeHtml(p.cls.name)+' — '+p.exams.map(e=>escapeHtml(e.name)).join(', ')).join('; ');
   qs('#cumArea').innerHTML = `
   <div class="print-only-block">
-  <div class="report-header">${schoolHeaderTop(school)}${schoolContactLine(school)}<p>Cumulative Assessment — ${term} ${year} — ${escapeHtml(title)}</p><p class="small">Combined sheet (${parts.length} streams). Each learning area shows the learner's average % across that stream's exams; <b>Total Marks</b> is the sum of those averages. Pos is across all streams, Stream Pos is within the learner's own stream.</p>${genderNote(gm)}${rows.some(r=>r.cells.includes('NA'))?'<p class="small">N/A = learning area not taken or not offered in that stream; the mean uses only the areas that apply.</p>':''}<p class="small">Exams counted: ${exLine}</p><p class="small">Class Teachers — ${cts}</p>${missing.length?`<p class="small">⚠ No exams recorded for: ${missing.map(escapeHtml).join(', ')}</p>`:''}${scoped?'<p class="small">Assigned learning area(s) only for grades where you are not the class teacher.</p>':''}</div>
+  <div class="report-header">${schoolHeaderTop(school)}${schoolContactLine(school)}<p>Cumulative Assessment — ${term} ${year} — ${escapeHtml(title)}</p><p class="small">Combined sheet (${parts.length} streams). Exams counted: ${cumExamLabel(parts[0].exams)}. Each learning area shows the learner's average % across those exams; <b>Total Marks</b> is the sum of those averages. Pos is across all streams, Stream Pos is within the learner's own stream.</p>${genderNote(gm)}${rows.some(r=>r.cells.includes('NA'))?'<p class="small">N/A = learning area not taken or not offered in that stream; the mean uses only the areas that apply.</p>':''}<p class="small">Exams counted: ${exLine}</p><p class="small">Class Teachers — ${cts}</p>${missing.length?`<p class="small">⚠ No exams recorded for: ${missing.map(escapeHtml).join(', ')}</p>`:''}${scoped?'<p class="small">Assigned learning area(s) only for grades where you are not the class teacher.</p>':''}</div>
   <table><tr><th>Pos</th><th>Stream Pos</th><th>Adm No.</th>${assessTh(an)}<th>Name</th><th>Sex</th><th>Stream</th>${areas.map(a=>`<th>${escapeHtml(a.name)} (avg %)</th>`).join('')}<th>Total Marks</th><th>Mean %</th><th>Total Pts</th><th>Level</th></tr>
   ${groupedRowsHTML(rows, gm, 10+areas.length+(an?1:0), r=>r.s, r=>{ const g=gradeFor(school,r.meanPct,r.p.id); return `<tr><td>${r.position}</td><td>${r.spos}</td><td>${r.s.adm?escapeHtml(r.s.adm):'—'}</td>${assessTd(r.s,an)}<td>${escapeHtml(r.s.name)}</td><td>${r.s.gender==='M'?'M':r.s.gender==='F'?'F':''}</td><td>${escapeHtml(r.p.cls.name)}</td>
     ${r.cells.map(c=>`<td>${c==='NA'?'N/A':(c!=null?Math.round(c):'-')}</td>`).join('')}
