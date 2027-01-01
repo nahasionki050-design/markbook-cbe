@@ -198,7 +198,7 @@ table.rc-table tr.rc-total td{background:#fdf6e5;font-weight:800;border-top:2px 
 .rc-qrrow{display:flex;align-items:flex-end;gap:10px;margin-top:6px;}
 .rc-qrrow .rc-issued{margin-left:auto;}
 .rc-qr{display:flex;align-items:center;gap:8px;font-size:11px;color:#345;max-width:68%;line-height:1.3;}
-.rc-qr svg{width:86px;height:86px;flex:none;border:1px solid #cdd8e4;background:#fff;}
+.rc-qr svg{width:100px;height:100px;flex:none;border:1px solid #cdd8e4;background:#fff;}
 .rc-pw-banner{margin:6px 0 3px;padding:6px 10px;border-radius:6px;background:#1b7f55;color:#fff;font-size:13px;}
 .rc-note{background:#fff8ea;border-left:3px solid var(--gold);border-radius:4px;padding:4px 8px;color:#5a4a26;}
 .rc-tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:6px;}
@@ -397,7 +397,7 @@ canvas{max-width:100%;}
   .rc-pathway h4{font-size:11.5px;margin-bottom:3px;}
   .rc-pw-banner{font-size:11.5px;padding:4px 8px;margin:4px 0 2px;}
   .rc-table td.rc-cmt{font-size:9.5px;line-height:1.2;min-width:90px;}
-  .rc-qr{font-size:9.5px;gap:6px;} .rc-qr svg{width:68px;height:68px;}
+  .rc-qr{font-size:9.5px;gap:6px;} .rc-qr svg{width:80px;height:80px;}
   .rc-tiles{gap:4px;margin-bottom:3px;}
   .rc-tile{padding:2px 4px;}
   .rc-tile b{font-size:12px;}
@@ -5306,7 +5306,7 @@ function dismissWaGroupPrompt(){
    tap away behind ☰ Menu. */
 const DOS_MENU = [
   {group:'Overview', items:[['dashboard','🏠 Dashboard']]},
-  {group:'School setup', items:[['classes','🏷 Grades'],['areas','📚 Learning Areas'],['grading','🎯 Grading System'],['students','🧑‍🎓 Learners'],['teachers','👩‍🏫 Teachers &amp; Permissions']]},
+  {group:'School setup', items:[['classes','🏷 Grades'],['areas','📚 Learning Areas'],['grading','🎯 Grading System'],['students','🧑‍🎓 Learners'],['idcards','🪪 ID Cards'],['teachers','👩‍🏫 Teachers &amp; Permissions']]},
   {group:'Timetable', items:[['tt','🗓 Timetables'],['ttsetup','⚙️ Timetable Setup'],['ttrem','🔁 Remedial Timetables'],['ttwork','📊 Teacher Workload'],['extt','📝 Exam Timetable'],['duty','👮 Duty Rota']]},
   {group:'Exams &amp; marks', items:[['exams','📝 Exams'],['qpaper','🧠 Exam Paper Generator'],['sow','📅 Scheme of Work'],['marks','✏️ Enter/Edit Marks'],['marksall','📋 Marks Sheet (All Areas)']]},
   {group:'Results &amp; reports', items:[['assess','🖨 Assessment Sheets'],['analysis','📈 Results Analysis'],['reports','📄 Reports'],['certs','🎓 Certificates'],['history','🗂 Exam History']]},
@@ -5820,6 +5820,7 @@ function renderDOS(){
   if(dosTab==='areas') c.innerHTML = tplAreas(school);
   if(dosTab==='grading') c.innerHTML = tplGrading(school);
   if(dosTab==='students') c.innerHTML = tplStudents(school);
+  if(dosTab==='idcards') c.innerHTML = tplIdCards(school);
   if(dosTab==='exams') c.innerHTML = tplExams(school);
   if(dosTab==='qpaper') c.innerHTML = tplQPaper(school);
   if(dosTab==='sow') c.innerHTML = tplSOW(school);
@@ -11126,6 +11127,151 @@ function runResultsAnalysis(){
   </div>`;
 }
 
+/* ============================= ID CARDS (DOS) =============================
+   Learner ID cards in the standard bank-card size (85.6 x 54 mm): a front (logo, photo, name, ID no., grade, dates, QR code,
+   barcode, HOI signature) and a back (contacts, parent/guardian, "if found" notice). Printed 8 to an A4 page; fronts and
+   backs alternate so a double-sided print lines up. */
+const ID_THEMES = {navy:['#0f2f57','#1e6fd9','#e8f0fb','Navy blue'], green:['#0b5d3b','#18a35f','#e7f5ee','Green'], maroon:['#6d1530','#c0304f','#fbe9ee','Maroon'], teal:['#0b5563','#1394a8','#e4f4f7','Teal']};
+const CODE39 = {'0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw','5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',
+ 'A':'wnnnnwnnw','B':'nnwnnwnnw','C':'wnwnnwnnn','D':'nnnnwwnnw','E':'wnnnwwnnn','F':'nnwnwwnnn','G':'nnnnnwwnw','H':'wnnnnwwnn','I':'nnwnnwwnn','J':'nnnnwwwnn',
+ 'K':'wnnnnnnww','L':'nnwnnnnww','M':'wnwnnnnwn','N':'nnnnwnnww','O':'wnnnwnnwn','P':'nnwnwnnwn','Q':'nnnnnnwww','R':'wnnnnnwwn','S':'nnwnnnwwn','T':'nnnnwnwwn',
+ 'U':'wwnnnnnnw','V':'nwwnnnnnw','W':'wwwnnnnnn','X':'nwnnwnnnw','Y':'wwnnwnnnn','Z':'nwwnwnnnn','-':'nwnnnnwnw','.':'wwnnnnwnn',' ':'nwwnnnwnn','*':'nwnnwnwnn'};
+function code39Svg(text){
+  const t = String(text||'').toUpperCase().replace(/[^0-9A-Z\-\. ]/g,''); if(!t) return '';
+  let x=0, bars=''; ('*'+t+'*').split('').forEach(ch=>{ const p=CODE39[ch]; for(let i=0;i<9;i++){ const wd=p[i]==='w'?3:1; if(i%2===0) bars+=`<rect x="${x}" y="0" width="${wd}" height="40"/>`; x+=wd; } x+=1; });
+  return `<svg class="idc-bar" viewBox="0 0 ${x-1} 40" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><g fill="#000">${bars}</g></svg>`;
+}
+const ID_CSS = `<style>
+.id-page{display:grid;grid-template-columns:repeat(2,85.6mm);gap:5mm;justify-content:center;padding:4mm 0;break-after:page;page-break-after:always}
+.id-page:last-child{break-after:auto;page-break-after:auto}
+.id-cap{grid-column:1/-1;text-align:center;font-size:11px;color:#456;margin:0}
+.idc{width:85.6mm;height:54mm;border-radius:3.2mm;overflow:hidden;position:relative;background:#fff;border:.25mm solid #9fb0c4;box-sizing:border-box;font-family:'Inter','Segoe UI',Arial,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid}
+.idc-empty{border:0;background:none}
+.idc-top{background:var(--c1);color:#fff;height:10.5mm;display:flex;align-items:center;gap:2mm;padding:0 3mm}
+.idc-top img{height:8mm;width:8mm;object-fit:contain;background:#fff;border-radius:50%;padding:.4mm;flex:none}
+.idc-top b{display:block;font-size:7.6pt;line-height:1.1;letter-spacing:.2px;text-transform:uppercase}
+.idc-top span{display:block;font-size:5.4pt;opacity:.85;margin-top:.3mm}
+.idc-title{background:var(--c2);color:#fff;text-align:center;font-weight:800;font-size:6.6pt;letter-spacing:1.6px;height:4.6mm;line-height:4.6mm}
+.idc-body{display:flex;gap:2.6mm;padding:2.4mm 3mm 0;height:26mm}
+.idc-photo{width:18mm;height:22mm;flex:none;border:.5mm solid var(--c2);border-radius:1.4mm;overflow:hidden;background:var(--c3);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15pt;color:var(--c1)}
+.idc-photo img{width:100%;height:100%;object-fit:cover}
+.idc-info{flex:1;min-width:0;font-size:6.2pt;line-height:1.45}
+.idc-info .idc-name{font-size:8.4pt;font-weight:800;text-transform:uppercase;line-height:1.12;margin-bottom:1mm;color:var(--c1);max-height:9.6mm;overflow:hidden}
+.idc-info div i{font-style:normal;color:#567;display:inline-block;min-width:13.5mm}
+.idc-info div b{font-weight:700}
+.idc-qr{width:17mm;flex:none;align-self:flex-start}
+.idc-qr svg{width:17mm;height:17mm;display:block}
+.idc-foot{position:absolute;left:3mm;right:3mm;bottom:1.8mm;display:flex;align-items:flex-end;gap:3mm;height:9mm}
+.idc-bar{height:7mm;width:44mm;display:block}
+.idc-barwrap{font-size:5pt;text-align:center;letter-spacing:.6px;line-height:1.1}
+.idc-sig{margin-left:auto;text-align:center;font-size:4.8pt;color:#456;width:25mm}
+.idc-sig img{height:6mm;max-width:24mm;object-fit:contain;display:block;margin:0 auto}
+.idc-sig u{display:block;border-top:.2mm solid #456;text-decoration:none;padding-top:.3mm}
+.idc-back-body{padding:2mm 3.4mm 0;font-size:5.8pt;line-height:1.36}
+.idc-back-body h4{margin:1.1mm 0 .4mm;font-size:6.2pt;letter-spacing:.8px;color:var(--c1);text-transform:uppercase;border-bottom:.2mm solid var(--c2);padding-bottom:.3mm}
+.idc-back-body p{margin:0}
+.idc-note{position:absolute;left:3.4mm;right:3.4mm;bottom:1.6mm;display:flex;gap:2.4mm;align-items:flex-end}
+.idc-note .idc-sig{width:28mm}
+.idc-note small{font-size:5pt;line-height:1.3;color:#345;flex:1}
+.idc-stripe{position:absolute;left:0;right:0;bottom:0;height:1.4mm;background:var(--c2)}
+@media print{.id-page{padding:0}}
+</style>`;
+function idInitials(n){ return String(n||'').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase(); }
+function tplIdCards(school){
+  if(!school.classes.length) return '<div class="card"><h2>🪪 Learner ID Cards</h2><p class="small">Add grades and learners first.</p></div>';
+  const y = new Date().getFullYear(), today = new Date().toISOString().slice(0,10);
+  return `${ID_CSS}<div class="card"><h2 class="no-print">🪪 Learner ID Cards</h2>
+  <p class="small no-print">Print ID cards for learners: front and back, standard card size, 8 cards to an A4 page. Use <b>Learners</b> to add each learner's photo and admission number first. Print on thick paper or card, then cut and laminate.</p>
+  <div class="row no-print">
+    <div><label>Grade</label><select id="idClass" onchange="idRenderList()"><option value="">All grades</option>${school.classes.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select></div>
+    <div><label>Print</label><select id="idSides"><option value="both">Front and back (double-sided)</option><option value="front">Fronts only</option><option value="back">Backs only</option></select></div>
+    <div><label>Card colour</label><select id="idTheme">${Object.entries(ID_THEMES).map(([k,v])=>`<option value="${k}">${v[3]}</option>`).join('')}</select></div>
+    <div><label>Date of issue</label><input id="idIssue" type="date" value="${today}"></div>
+    <div><label>Valid until</label><input id="idValid" value="Dec ${y}"></div>
+  </div>
+  <div class="no-print" style="display:flex;gap:14px;flex-wrap:wrap;margin:4px 0">
+    <label class="small" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="idQr" checked style="width:auto"> QR code (name, ID no., grade, validity)</label>
+    <label class="small" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="idBar" checked style="width:auto"> Barcode of the ID number</label>
+    <label class="small" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="idNoPhoto" style="width:auto"> Skip learners without a photo</label>
+  </div>
+  <div id="idList" class="no-print"></div>
+  <div class="flexbtns no-print"><button onclick="idBuild()">🪪 Generate ID Cards</button></div>
+  <img alt="" width="1" height="1" style="display:none" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" onload="idRenderList()">
+  <div id="idArea"></div></div>`;
+}
+function idRenderList(){
+  const box = qs('#idList'); if(!box) return;
+  const school = currentSchool(), cid = qs('#idClass').value;
+  const L = school.students.filter(s=>!cid || s.classId===cid).sort(admOrName);
+  const noPh = L.filter(s=>!s.photo).length, noAdm = L.filter(s=>!s.adm).length;
+  box.innerHTML = `<p class="small" style="margin:6px 0 2px"><b>${L.length}</b> learner(s)${noPh?` · <span style="color:#a15c00">⚠ ${noPh} without a photo</span>`:''}${noAdm?` · <span style="color:#a15c00">⚠ ${noAdm} without an ID/admission number</span>`:''} · <a href="#" onclick="qsa('#idList .ids').forEach(x=>x.checked=true);return false">Tick all</a> · <a href="#" onclick="qsa('#idList .ids').forEach(x=>x.checked=false);return false">Untick all</a></p>
+  <div style="max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:9px;padding:4px 8px">${L.map(s=>{ const c=school.classes.find(x=>x.id===s.classId);
+    return `<label style="display:flex;gap:8px;align-items:center;margin:3px 0;font-weight:500"><input type="checkbox" class="ids" data-id="${s.id}" checked style="width:auto"><span style="flex:1">${escapeHtml(s.name)} <span class="small">· ${s.adm?escapeHtml(s.adm):'no ID no.'}${cid?'':' · '+(c?escapeHtml(c.name):'')}</span></span><span class="small">${s.photo?'📷':'<span style="color:#a15c00">no photo</span>'}</span></label>`; }).join('') || '<p class="small">No learners in this grade.</p>'}</div>`;
+}
+function idFront(school, s, o){
+  const c = school.classes.find(x=>x.id===s.classId), t = ID_THEMES[o.theme]||ID_THEMES.navy;
+  const asc = v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7E]/g,'').trim();
+  let h=7; (school.code+'|'+s.adm+'|'+s.id).split('').forEach(ch=>{ h=(h*33+ch.charCodeAt(0))>>>0; });
+  const ref = h.toString(36).toUpperCase().slice(-5).padStart(5,'0');
+  const qr = o.qr ? qrSvg([asc(school.name), asc(s.name).toUpperCase(), 'ID '+asc(s.adm), asc(c?c.name:''), 'Learner - valid '+asc(o.valid), 'Ref '+ref].join('\n')) : '';
+  const bar = o.bar && s.adm ? code39Svg(s.adm) : '';
+  return `<div class="idc" style="--c1:${t[0]};--c2:${t[1]};--c3:${t[2]}">
+    <div class="idc-top">${school.logo?`<img src="${school.logo}" alt="">`:''}<div><b>${escapeHtml(school.name)}</b><span>${escapeHtml(school.motto&&school.motto.trim()?school.motto:'Learner Identity Card')}</span></div></div>
+    <div class="idc-title">LEARNER ID CARD</div>
+    <div class="idc-body">
+      <div class="idc-photo">${s.photo?`<img src="${s.photo}" alt="">`:escapeHtml(idInitials(s.name))}</div>
+      <div class="idc-info"><div class="idc-name">${escapeHtml(s.name)}</div>
+        <div><i>ID No.</i><b>${s.adm?escapeHtml(s.adm):'—'}</b></div>
+        <div><i>Grade</i><b>${c?escapeHtml(c.name):'—'}</b></div>
+        ${s.gender==='M'||s.gender==='F'?`<div><i>Gender</i><b>${s.gender==='M'?'Male':'Female'}</b></div>`:''}
+        <div><i>Role</i><b>Learner</b></div>
+        <div><i>Issued</i><b>${escapeHtml(o.issue)}</b></div>
+        <div><i>Valid until</i><b>${escapeHtml(o.valid)}</b></div></div>
+      ${qr?`<div class="idc-qr">${qr}</div>`:''}
+    </div>
+    <div class="idc-foot"><div class="idc-barwrap">${bar}${bar?`<div>${escapeHtml(s.adm)}</div>`:''}</div>
+      <div class="idc-sig">${school.hoiSignature?`<img src="${school.hoiSignature}" alt="">`:'<div style="height:6mm"></div>'}<u>Head of Institution</u></div></div>
+  </div>`;
+}
+function idBack(school, s, o){
+  const t = ID_THEMES[o.theme]||ID_THEMES.navy, v=x=>(x==null?'':String(x)).trim();
+  const parent = [v(s.parentName), v(s.parentPhone)].filter(Boolean);
+  return `<div class="idc" style="--c1:${t[0]};--c2:${t[1]};--c3:${t[2]}">
+    <div class="idc-top" style="height:7.5mm">${school.logo?`<img src="${school.logo}" alt="" style="height:5.6mm;width:5.6mm">`:''}<div><b>${escapeHtml(school.name)}</b></div></div>
+    <div class="idc-back-body">
+      <h4>School contacts</h4>
+      <p>${[v(school.address), v(school.phone)&&'Tel: '+v(school.phone), v(school.email)&&'Email: '+v(school.email), v(school.regNo)&&'NEMIS/Reg No: '+v(school.regNo)].filter(Boolean).map(escapeHtml).join('<br>') || 'Contact the school office.'}</p>
+      <h4>Parent / guardian (emergency)</h4>
+      <p>${parent.length?parent.map(escapeHtml).join('<br>'):'Not recorded'}${s.assessNo?`<br>Assessment No.: ${escapeHtml(s.assessNo)}`:''}</p>
+    </div>
+    <div class="idc-note"><small><b>This card is the property of ${escapeHtml(school.name)}.</b> If found, please return it to the school or call the number above. Report loss to the office immediately.</small>
+      <div class="idc-sig">${school.hoiSignature?`<img src="${school.hoiSignature}" alt="">`:'<div style="height:6mm"></div>'}<u>${escapeHtml(school.hoiName||'Head of Institution')}</u></div></div>
+    <div class="idc-stripe"></div></div>`;
+}
+function idBuild(){
+  const school = currentSchool(); if(!school) return;
+  const ids = qsa('#idList .ids').filter(x=>x.checked).map(x=>x.dataset.id);
+  let list = ids.map(id=>school.students.find(s=>s.id===id)).filter(Boolean);
+  if(qs('#idNoPhoto').checked) list = list.filter(s=>s.photo);
+  if(!list.length){ qs('#idArea').innerHTML = '<p class="msg err">No learners selected (or none has a photo).</p>'; return; }
+  const d = qs('#idIssue').value ? new Date(qs('#idIssue').value) : new Date();
+  const o = {theme:qs('#idTheme').value, valid:qs('#idValid').value.trim()||('Dec '+new Date().getFullYear()), qr:qs('#idQr').checked, bar:qs('#idBar').checked,
+    issue:d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})};
+  const sides = qs('#idSides').value, pages = [];
+  for(let i=0;i<list.length;i+=8){
+    const chunk = list.slice(i,i+8), n = Math.floor(i/8)+1;
+    if(sides!=='back') pages.push(`<div class="id-page">${chunk.map(s=>idFront(school,s,o)).join('')}</div>`);
+    if(sides!=='front'){
+      const b = chunk.map(s=>idBack(school,s,o)); while(b.length%2) b.push('<div class="idc idc-empty"></div>');
+      const mirrored = sides==='both' ? b.map((_,k)=>b[k^1]) : b;      // double-sided: swap left/right so backs line up behind fronts
+      pages.push(`<div class="id-page">${mirrored.join('')}</div>`);
+    }
+  }
+  qs('#idArea').innerHTML = `<div class="print-only-block">${pages.join('')}</div>
+    <p class="small no-print" style="margin-top:8px">${list.length} card(s) · ${pages.length} page(s). ${sides==='both'?'Print double-sided, <b>flip on long edge</b>, so each back lands behind its front.':''}</p>
+    <div class="flexbtns no-print">${inkPick(true)}<button class="gold" onclick="printSection('idArea')">🖨 Print ID Cards</button></div>`;
+}
+
 /* ============================= CERTIFICATES (DOS) =============================
    Completion / promotion certificates for learners leaving a level: PP2 -> Grade 1, Grade 3 -> 4,
    Grade 6 -> 7, Grade 9 -> 10, Grade 12 (graduation). Any other grade gets a plain promotion certificate.
@@ -13530,9 +13676,11 @@ function reportExtrasSettingsHTML(school){
   if(!canEdit()) return '';
   return `<details class="no-print" style="margin:6px 0"><summary class="small" style="cursor:pointer">🧩 Report card extras (settings)</summary>
   <label class="small" style="display:flex;gap:6px;align-items:flex-start;margin:6px 0"><input type="checkbox" style="width:auto;margin:3px 0 0" ${school.areaComments!==false?'checked':''} onchange="setReportExtra('areaComments',this.checked)"> <span><b>Automatic teacher's comment for every learning area</b> — worked out from the learner's level and whether they improved or dropped since the last exam.</span></label>
-  <label class="small" style="display:flex;gap:6px;align-items:flex-start;margin:6px 0"><input type="checkbox" style="width:auto;margin:3px 0 0" ${school.qrOnReport!==false?'checked':''} onchange="setReportExtra('qrOnReport',this.checked)"> <span><b>QR code on each report</b> — parents scan it to open the Parent Portal with the school code and admission number filled in (they still need the learner's name and Parent PIN). It only prints when the app is opened from its online address, not from a file on a computer.</span></label></details>`;
+  <label class="small" style="display:flex;gap:6px;align-items:flex-start;margin:6px 0"><input type="checkbox" style="width:auto;margin:3px 0 0" ${school.qrOnReport!==false?'checked':''} onchange="setReportExtra('qrOnReport',this.checked)"> <span><b>QR code on each report</b> — scanning it shows the learner's result on any phone.</span></label>
+  <div class="small" style="margin:6px 0 2px 22px"><label style="margin:0">What the QR code shows</label><select style="max-width:380px" onchange="setQrMode(this.value)">${[['summary','Learner summary: name, total points, level, position (works offline)'],['link','Parent Portal link only (needs the online address)'],['both','Summary and Parent Portal link']].map(([v,l])=>`<option value="${v}" ${(school.qrMode||'summary')===v?'selected':''}>${l}</option>`).join('')}</select><div>Each code also carries a short Ref that the school can use to confirm a report is genuine.</div></div></details>`;
 }
 function setReportExtra(key,on){ if(!canEdit()){noEdit();return;} if(key!=='areaComments'&&key!=='qrOnReport') return; currentSchool()[key]=!!on; saveDB(DB); toast('Saved — generate the reports again to update'); }
+function setQrMode(v){ if(!canEdit()){noEdit();return;} if(!['summary','link','both'].includes(v)) return; currentSchool().qrMode=v; saveDB(DB); toast('Saved — generate the reports again to update'); }
 const PATHWAYS=['STEM','Arts & Sports','Social Sciences'];
 function pathwayDefault(name){
   const n=String(name||'');
@@ -13804,13 +13952,27 @@ function buildReportHTML(school, sid, examId){
     }
   }
   const cmtOn = school.areaComments!==false;
-  // ---- QR code: opens the Parent Portal for this school with the admission number filled in (no secrets in it) ----
+  // ---- QR code: by default it carries the learner's result as plain text (name, total points, level, position), so any phone camera can read it
+  // with no internet. Settings can switch it to the Parent Portal link, or both. A short Ref code lets the school check a card is genuine. ----
   const qrHtml = (()=>{
     if(scoped || school.qrOnReport===false) return '';
-    const base=location.href.split(/[?#]/)[0]; if(!/^https?:/i.test(base)) return '';
-    const url=base+'?school='+encodeURIComponent(school.code)+'&role=parent'+(student.adm?'&adm='+encodeURIComponent(student.adm):'');
-    const svg=qrSvg(url); if(!svg) return '';
-    return `<div class="rc-qr">${svg}<div><b>Scan to view results online</b><br>Opens the Parent Portal. Log in with the learner's name and the Parent PIN given by the school.</div></div>`;
+    const mode = school.qrMode || 'summary';
+    const base = location.href.split(/[?#]/)[0], online = /^https?:/i.test(base);
+    const url = online ? base+'?school='+encodeURIComponent(school.code)+'&role=parent'+(student.adm?'&adm='+encodeURIComponent(student.adm):'') : '';
+    let h = 7; (school.code+'|'+student.adm+'|'+examId+'|'+totalPts+'|'+overallGrade.level).split('').forEach(ch=>{ h=(h*33+ch.charCodeAt(0))>>>0; });
+    const ref = h.toString(36).toUpperCase().slice(-6).padStart(6,'0');
+    const asc = t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7E]/g,'').trim();
+    const summary = [asc(school.name||''), asc(student.name).toUpperCase()+(student.adm?' (Adm '+asc(student.adm)+')':''),
+      asc(cls.name)+' - '+asc(exam.name)+' '+exam.term+' '+exam.year, totalPts+' pts - '+overallGrade.level+' - Mean '+Math.round(meanPct)+'%',
+      position ? 'Position '+position+' of '+learners.length : '', 'Ref '+ref].filter(Boolean).join('\n');
+    let svg='', note='';
+    if(mode==='link'){ if(!url) return ''; svg = qrSvg(url); note = `<b>Scan to view results online</b><br>Opens the Parent Portal. Log in with the learner's name and the Parent PIN given by the school.`; }
+    else {
+      if(mode==='both' && url) svg = qrSvg(summary+'\n'+url);
+      if(svg) note = `<b>Scan to see this learner's result</b><br>Shows name, total points, level and position, and opens the Parent Portal. Ref ${ref}.`;
+      else { svg = qrSvg(summary); note = `<b>Scan to see this learner's result</b><br>Shows name, total points, level and position — no internet needed. Ref ${ref}.`; }
+    }
+    return svg ? `<div class="rc-qr">${svg}<div>${note}</div></div>` : '';
   })();
   // ---- Pathway Performance Profile ----
   const pathHtml = (()=>{
