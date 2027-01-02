@@ -5309,7 +5309,7 @@ const DOS_MENU = [
   {group:'School setup', items:[['classes','🏷 Grades'],['areas','📚 Learning Areas'],['grading','🎯 Grading System'],['students','🧑‍🎓 Learners'],['idcards','🪪 ID Cards'],['teachers','👩‍🏫 Teachers &amp; Permissions']]},
   {group:'Timetable', items:[['tt','🗓 Timetables'],['ttsetup','⚙️ Timetable Setup'],['ttrem','🔁 Remedial Timetables'],['ttwork','📊 Teacher Workload'],['extt','📝 Exam Timetable'],['duty','👮 Duty Rota']]},
   {group:'Exams &amp; marks', items:[['exams','📝 Exams'],['qpaper','🧠 Exam Paper Generator'],['sow','📅 Scheme of Work'],['marks','✏️ Enter/Edit Marks'],['marksall','📋 Marks Sheet (All Areas)']]},
-  {group:'Results &amp; reports', items:[['assess','🖨 Assessment Sheets'],['analysis','📈 Results Analysis'],['reports','📄 Reports'],['certs','🎓 Certificates'],['history','🗂 Exam History']]},
+  {group:'Results &amp; reports', items:[['assess','🖨 Assessment Sheets'],['analysis','📈 Results Analysis'],['reports','📄 Reports'],['certs','🎓 Certificates'],['history','🗂 Exam History'],['knec','📥 KNEC Results']]},
   {group:'Parents', items:[['assignments','📎 Assignments'],['sms','💬 SMS to Parents'],['links','🔗 Share Login Links']]},
   {group:'School &amp; account', items:[['profile','🏫 School Details'],['account','🔑 My Account'],['help','❓ Help / Manual']]}
 ];
@@ -5625,35 +5625,45 @@ const SW_C=[['week','Wk'],['lesson','Lsn'],['strand','Strand / Theme'],['substra
 (function(){const st=document.createElement('style');st.textContent='.sow{border-collapse:collapse;width:100%;font-size:12px}.sow th,.sow td{border:1px solid #888;padding:3px 5px;vertical-align:top;text-align:left}.sow th{background:#eee}.sow tr{break-inside:avoid}';document.head.appendChild(st);})();
 function swTable(rows,edit){return `<table class="sow"><tr>${SW_C.map(c=>`<th>${c[1]}</th>`).join('')}</tr>${rows.map((r,i)=>r.off?`<tr><td><b>${r.week}</b></td><td colspan="9" style="text-align:center"><i>${escapeHtml(r.strand)}</i></td></tr>`:`<tr>${SW_C.map(([k])=>edit&&k!=='week'&&k!=='lesson'?`<td contenteditable="true" onblur="swEd(${i},'${k}',this.innerText)">${escapeHtml(r[k]||'')}</td>`:`<td>${escapeHtml(String(r[k]==null?'':r[k]))}</td>`).join('')}</tr>`).join('')}</table>`;}
 function swEd(i,k,v){const d=swUI.draft;if(d&&d.rows[i])d.rows[i][k]=v.trim();}
+const SW_PUB=['KLB (Kenya Literature Bureau)','JKF (Jomo Kenyatta Foundation)','Longhorn','Oxford University Press','Mentor','Moran','EAEP (East African Educational Publishers)','Spotlight','Mountain Top','Queenex','Storymoja','Target'];
+const swPub=U=>U.pub==='Other'?String(U.pubOther||'').trim():(U.pub||'');
+const swRef=d=>d.pub?' · Textbook: '+escapeHtml(d.pub+(d.book?', '+d.book:'')):'';
+function swSet(k,v){swUI[k]=v;if(k==='pub'){try{localStorage.setItem('swPub',v);}catch(e){}swUI.book='';swUI.toc='';swRedraw();}}
+function swBook(U){const p=swPub(U);if(!p)return '\nNo specific textbook: list general learning resources and do not name page numbers.';
+  const t=String(U.toc||'').trim();return '\nTextbook: publisher "'+p+'"'+(String(U.book||'').trim()?', title "'+U.book.trim()+'"':'')+'. Name this textbook in the resources of every lesson.'+(t?'\nBook contents supplied by the teacher (follow this order; use only these topics and page numbers):\n'+t:'\nYou do not have this book\'s contents: never invent page numbers, chapter numbers or unit titles.');}
+function swPubRow(U){if(U.pub===undefined){try{U.pub=localStorage.getItem('swPub')||'';}catch(e){U.pub='';}}
+  const o=(v,t)=>`<option value="${escapeHtml(v)}" ${U.pub===v?'selected':''}>${escapeHtml(t)}</option>`,f=(k,l,h)=>`<div><label>${l}</label><input value="${escapeHtml(U[k]||'')}" placeholder="${h}" onchange="swSet('${k}',this.value)"></div>`;
+  return `<div class="row"><div><label>Textbook publisher</label><select onchange="swSet('pub',this.value)">${o('','No specific textbook')}${SW_PUB.map(p=>o(p,p)).join('')}${o('Other','Other (type the name)')}</select></div>${U.pub==='Other'?f('pubOther','Publisher name',''):''}${U.pub?f('book','Book title','as on the cover'):''}</div>${U.pub?`<label>Book contents with page numbers (optional, recommended)</label><textarea rows="3" placeholder="e.g. 1. Numbers, pages 1-24" onchange="swUI.toc=this.value">${escapeHtml(U.toc||'')}</textarea>`:''}`;}
 function tplSOW(s){const T=qpT(),U=swUI,cls=T?s.classes.filter(x=>teacherClassIds(s,T).includes(x.id)):s.classes;
   if(!cls.length)return '<div class="card"><h2>📅 Scheme of Work</h2><p class="small">'+(T?'You have no grade or learning area assigned yet.':'Add grades and learning areas first, then come back here.')+'</p></div>';
   const c=cls.some(x=>x.id===U.c)?U.c:cls[0].id,ar=qpAreas(s,c),a=ar.some(x=>x.id===U.a)?U.a:((ar[0]||{}).id||''),has=!!qpKey(),mine=swData(s).filter(x=>!T||x.by===T.id),d=U.draft;U.c=c;U.a=a;
   return `<div class="card"><h2>📅 Scheme of Work</h2><p class="small">Pick the grade, learning area and term and Claude drafts a week-by-week CBC scheme of work (strand, sub-strand, outcomes, experiences, inquiry question, resources, assessment). You can edit anything, save it and print it. <b>Always check it against the KICD curriculum design.</b></p>
   ${qpKeyBox()}
-  <div class="row"><div><label>Grade</label><select id="swC" onchange="swUI.c=this.value;swUI.a='';swRedraw()">${qpClsOpts(s,c)}</select></div><div><label>Learning area</label><select id="swA" onchange="swUI.a=this.value">${qpAreaOpts(s,c,a)}</select></div><div><label>Term</label><input value="${escapeHtml(U.term)}" onchange="swUI.term=this.value"></div><div><label>Year</label><input value="${escapeHtml(U.year)}" onchange="swUI.year=this.value"></div></div>
+  <div class="row"><div><label>Grade</label><select id="swC" onchange="swUI.c=this.value;swUI.a='';swUI.book='';swUI.toc='';swRedraw()">${qpClsOpts(s,c)}</select></div><div><label>Learning area</label><select id="swA" onchange="swUI.a=this.value;swUI.book='';swUI.toc='';swRedraw()">${qpAreaOpts(s,c,a)}</select></div><div><label>Term</label><input value="${escapeHtml(U.term)}" onchange="swUI.term=this.value"></div><div><label>Year</label><input value="${escapeHtml(U.year)}" onchange="swUI.year=this.value"></div></div>
   <div class="row"><div><label>Weeks in the term</label><input type="number" min="1" max="20" value="${U.wk}" onchange="swUI.wk=+this.value"></div><div><label>Lessons per week</label><input type="number" min="1" max="10" value="${U.lp}" onchange="swUI.lp=+this.value"></div><div><label>Weeks with no lessons <span class="small">(e.g. 6, 12)</span></label><input value="${escapeHtml(U.skip)}" placeholder="half-term, exams…" onchange="swUI.skip=this.value"></div></div>
+  ${swPubRow(U)}
   <label>Topics / instructions (optional)</label><textarea rows="2" placeholder="Paste your topic list or syllabus order, or say e.g. Start with Numbers, include a revision week." onchange="swUI.ex=this.value">${escapeHtml(U.ex)}</textarea>
   <div class="flexbtns" style="margin-top:8px;align-items:flex-end"><button class="gold" ${U.busy?'disabled':''} onclick="swRun()">${U.busy?'⏳ Writing…':'✨ Generate scheme of work'}</button>${ttPaper()}</div><p class="small" id="swMsg">${escapeHtml(U.msg)}</p>
-  ${d?`<hr><h3 style="margin:8px 0">${escapeHtml(ttAn(s,d.areaId))} — ${escapeHtml(ttCn(s,d.classId))} · ${escapeHtml([d.term,d.year].filter(Boolean).join(' '))}</h3><p class="small">Tap any cell to edit it. The Reflection column is for you to fill in after teaching.</p><div class="ttw">${swTable(d.rows,true)}</div><div class="flexbtns" style="margin-top:8px"><button onclick="swSaveDraft()">💾 Save</button><button class="gold" onclick="swPrint()">🖨 Print</button><button class="ghost" onclick="swUI.draft=null;swRedraw()">Close</button></div>`:''}
+  ${d?`<hr><h3 style="margin:8px 0">${escapeHtml(ttAn(s,d.areaId))} — ${escapeHtml(ttCn(s,d.classId))} · ${escapeHtml([d.term,d.year].filter(Boolean).join(' '))}${swRef(d)}</h3><p class="small">Tap any cell to edit it. The Reflection column is for you to fill in after teaching.</p><div class="ttw">${swTable(d.rows,true)}</div><div class="flexbtns" style="margin-top:8px"><button onclick="swSaveDraft()">💾 Save</button><button class="gold" onclick="swPrint()">🖨 Print</button><button class="ghost" onclick="swUI.draft=null;swRedraw()">Close</button></div>`:''}
   ${mine.length?`<hr><h3 style="margin:8px 0">Saved schemes of work (${mine.length})</h3>`+mine.map(x=>`<div class="card" style="padding:8px 10px;margin:6px 0"><b>${escapeHtml(ttAn(s,x.areaId))}</b> <span class="small">· ${escapeHtml(ttCn(s,x.classId))} · ${escapeHtml([x.term,x.year].filter(Boolean).join(' '))}${x.byName?' · 👤 '+escapeHtml(x.byName):''} · ${new Date(x.at).toLocaleDateString('en-GB')}</span><div class="flexbtns"><button class="ghost" onclick="swOpen('${x.id}')">Open / edit</button><button class="gold" onclick="swPrint('${x.id}')">🖨 Print</button><button class="danger" onclick="swDel('${x.id}')">Delete</button></div></div>`).join(''):''}</div>`;}
 function swOpen(id){const x=swData(currentSchool()).find(q=>q.id===id);if(!x)return;swUI.draft=JSON.parse(JSON.stringify(x));swRedraw();window.scrollTo(0,0);}
 function swDel(id){if(!confirm('Delete this saved scheme of work?'))return;const s=currentSchool(),T=qpT(),L=swData(s),x=L.find(q=>q.id===id);if(!x||(T&&x.by!==T.id))return;s.sow=L.filter(q=>q.id!==id);if(swUI.draft&&swUI.draft.id===id)swUI.draft.id='';qpSave();swRedraw();}
 function swSaveDraft(){const s=currentSchool(),d=swUI.draft,T=qpT();if(!d)return;const L=swData(s);let p=d.id&&L.find(x=>x.id===d.id);if(p&&T&&p.by!==T.id){toast('You can only change your own schemes','err');return;}
-  if(!p){p={id:uid('sw_'),at:Date.now(),by:T?T.id:'',byName:T?T.name:''};L.unshift(p);}Object.assign(p,{classId:d.classId,areaId:d.areaId,term:d.term,year:d.year,wk:d.wk,lp:d.lp,rows:d.rows.map(r=>Object.assign({},r))});d.id=p.id;qpSave();toast('Scheme of work saved');swRedraw();}
+  if(!p){p={id:uid('sw_'),at:Date.now(),by:T?T.id:'',byName:T?T.name:''};L.unshift(p);}Object.assign(p,{classId:d.classId,areaId:d.areaId,term:d.term,year:d.year,wk:d.wk,lp:d.lp,pub:d.pub||'',book:d.book||'',rows:d.rows.map(r=>Object.assign({},r))});d.id=p.id;qpSave();toast('Scheme of work saved');swRedraw();}
 function swPrint(id){const s=currentSchool(),d=id?swData(s).find(x=>x.id===id):swUI.draft;if(!d)return;const by=d.byName||(qpT()||{}).name||'';
-  ttPrintHTML(ttPage(s,'Scheme of Work: '+escapeHtml(ttAn(s,d.areaId))+' — '+escapeHtml(ttCn(s,d.classId)),escapeHtml([d.term,d.year].filter(Boolean).join(' '))+(by?' · Teacher: '+escapeHtml(by):''),swTable(d.rows,false),''));}
+  ttPrintHTML(ttPage(s,'Scheme of Work: '+escapeHtml(ttAn(s,d.areaId))+' — '+escapeHtml(ttCn(s,d.classId)),escapeHtml([d.term,d.year].filter(Boolean).join(' '))+(by?' · Teacher: '+escapeHtml(by):'')+swRef(d),swTable(d.rows,false),''));}
 async function swRun(){const s=currentSchool(),U=swUI,key=qpKey(),T=qpT();if(U.busy)return;if(!key){toast('Save your API key first (open the key section above)','err');return;}
-  if(!U.a){toast('Choose a learning area','err');return;}if(T&&!teacherMay(null,U.c,U.a)){toast('You can only plan your own grade and learning area','err');return;}
+  if(!U.a){toast('Choose a learning area','err');return;}if(U.pub==='Other'&&!swPub(U)){toast('Type the publisher name','err');return;}if(T&&!teacherMay(null,U.c,U.a)){toast('You can only plan your own grade and learning area','err');return;}
   const wk=Math.max(1,Math.min(20,Math.round(+U.wk||13))),lp=Math.max(1,Math.min(10,Math.round(+U.lp||4))),off=new Set(String(U.skip||'').split(/[^0-9]+/).map(Number).filter(n=>n>0&&n<=wk)),weeks=[];
   for(let w=1;w<=wk;w++)if(!off.has(w))weeks.push(w);if(!weeks.length){toast('Every week is marked as having no lessons','err');return;}
   U.busy=true;U.draft=null;swRedraw();const rows=[],done=[];let err='';
   try{for(let i=0;i<weeks.length;i+=3){const b=weeks.slice(i,i+3),m=qs('#swMsg');U.msg='Writing weeks '+b[0]+(b.length>1?'–'+b[b.length-1]:'')+' of '+wk+'…';if(m)m.textContent=U.msg;
     const prompt=`Write a scheme of work for ${ttCn(s,U.c)} learners in ${ttAn(s,U.a)} (Kenya Competency Based Curriculum), ${U.term} ${U.year}.\nWeeks to write now: ${b.join(', ')}. Lessons per week: ${lp}. The term has ${wk} weeks in total.\n${done.length?'Already covered in earlier weeks (continue from there, do not repeat): '+done.join('; ')+'\n':''}${U.ex.trim()?"Teacher's topics / instructions:\n"+U.ex.trim()+'\n':''}\nReturn ONLY valid JSON, no other text, in this exact shape:\n{"rows":[{"week":1,"lesson":1,"strand":"","substrand":"","outcomes":"","experiences":"","inquiry":"","resources":"","assessment":""}]}\nRules: exactly ${lp} rows for each of the weeks listed, with lesson numbered 1 to ${lp}; follow the official KICD curriculum design for this grade and learning area in a logical order across the term; outcomes = 1-2 specific learning outcomes beginning "By the end of the lesson, the learner should be able to"; experiences = short learner-centred activities; inquiry = one key inquiry question; resources = realistic low-cost materials; assessment = the method (e.g. oral questions, observation, written exercise). Keep each field under 40 words. Plain text only.`;
-    const txt=await qpAI('You are an experienced Kenyan CBC teacher and curriculum designer who writes accurate, practical schemes of work.',prompt,Math.min(8000,600+b.length*lp*320)),data=JSON.parse(txt.slice(txt.indexOf('{'),txt.lastIndexOf('}')+1)),f=v=>String(v==null?'':v).trim(),n0=rows.length;
+    const txt=await qpAI('You are an experienced Kenyan CBC teacher and curriculum designer who writes accurate, practical schemes of work.',prompt+swBook(U),Math.min(8000,600+b.length*lp*320)),data=JSON.parse(txt.slice(txt.indexOf('{'),txt.lastIndexOf('}')+1)),f=v=>String(v==null?'':v).trim(),n0=rows.length;
     (data.rows||[]).forEach(q=>{if(!q||!b.includes(+q.week))return;rows.push({week:+q.week,lesson:Math.round(+q.lesson)||1,strand:f(q.strand),substrand:f(q.substrand),outcomes:f(q.outcomes),experiences:f(q.experiences),inquiry:f(q.inquiry),resources:f(q.resources),assessment:f(q.assessment),reflection:''});});
     if(rows.length===n0)throw new Error('The AI returned no usable rows — try again.');rows.slice(n0).forEach(q=>{if(q.substrand&&!done.includes(q.substrand))done.push(q.substrand);});}}
   catch(e){err=(e&&e.message)||'Could not generate the scheme of work';}
-  U.busy=false;U.msg='';if(rows.length){off.forEach(w=>rows.push({week:w,lesson:0,off:true,strand:'No lessons this week'}));rows.sort((x,y)=>x.week-y.week||x.lesson-y.lesson);U.draft={id:'',classId:U.c,areaId:U.a,term:U.term,year:U.year,wk,lp,rows};}
+  U.busy=false;U.msg='';if(rows.length){off.forEach(w=>rows.push({week:w,lesson:0,off:true,strand:'No lessons this week'}));rows.sort((x,y)=>x.week-y.week||x.lesson-y.lesson);U.draft={id:'',classId:U.c,areaId:U.a,term:U.term,year:U.year,wk,lp,rows,pub:swPub(U),book:swPub(U)?String(U.book||'').trim():''};}
   swRedraw();if(err)toast(rows.length?err+' — the weeks written so far are shown.':err,'err');else toast('Scheme of work ready — review and edit it below');}
 function qbApprove(id){const q=qbData(currentSchool()).questions.find(x=>x.id===id);if(q){q.status='approved';qpSave();qpRedraw();}}
 function qbApproveAll(){qbData(currentSchool()).questions.forEach(q=>{if(q.status==='pending')q.status='approved';});qpUI.pend=false;qpSave();toast('All teacher questions approved');qpRedraw();}
@@ -5821,6 +5831,7 @@ function renderDOS(){
   if(dosTab==='grading') c.innerHTML = tplGrading(school);
   if(dosTab==='students') c.innerHTML = tplStudents(school);
   if(dosTab==='idcards') c.innerHTML = tplIdCards(school);
+  if(dosTab==='knec') c.innerHTML = tplKnec(school);
   if(dosTab==='exams') c.innerHTML = tplExams(school);
   if(dosTab==='qpaper') c.innerHTML = tplQPaper(school);
   if(dosTab==='sow') c.innerHTML = tplSOW(school);
@@ -15846,6 +15857,74 @@ if(window.__dbRecovered) setTimeout(()=>{ try{ toast('Saved data on this phone c
 /* Result panels (credentials, links) open at the top of the schools list: bring them into view. */
 (function(){ ['showCredentials','showLink','resetDosPasswordAdmin'].forEach(function(n){ var f=window[n]; if(typeof f!=='function') return;
   window[n]=function(){ var r=f.apply(this,arguments); var go=function(){ var a=document.getElementById('linkArea'); if(a&&a.innerHTML) a.scrollIntoView({behavior:'smooth',block:'nearest'}); }; if(r&&r.then) r.then(go); else go(); return r; }; }); })();
+</script>
+<style>#knPrint{display:none}@media print{body.knprinting>*:not(#knPrint){display:none!important}body.knprinting #knPrint{display:block;color:#000}#knPrint table{width:100%;border-collapse:collapse}#knPrint th,#knPrint td{border:1px solid #000;padding:4px;font-size:11px}.knpage{break-after:page}.knpage:last-child{break-after:auto}}</style>
+<script>
+/* KNEC Results: import the file downloaded from the KNEC school portal, match by Assessment No., print. */
+var knPending = null;
+const knKey = v => String(v||'').replace(/\s+/g,'').toUpperCase();
+function knParse(text){
+  const d = text.split('\n')[0].includes('\t') ? '\t' : ',';
+  const rows=[]; let r=[], c='', q=false;
+  for(let i=0;i<text.length;i++){ const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){c+='"';i++;} else q=false; } else c+=ch; }
+    else if(ch==='"' && !c) q=true;
+    else if(ch===d){ r.push(c.trim()); c=''; }
+    else if(ch==='\n'){ r.push(c.trim()); rows.push(r); r=[]; c=''; }
+    else if(ch!=='\r') c+=ch; }
+  r.push(c.trim()); rows.push(r);
+  const h = rows.findIndex(x=>x.some(v=>/assess|index/i.test(v)) && x.some(v=>/name/i.test(v)));
+  if(h<0) return null;
+  const head=rows[h], a=head.findIndex(v=>/assess|index/i.test(v)), n=head.findIndex(v=>/name/i.test(v));
+  const cols=head.map((t,i)=>({t,i})).filter(x=>x.i!==a && x.i!==n && x.t && !/^(#|no\.?|s\/?n)$/i.test(x.t));
+  return {cols:cols.map(x=>x.t), list:rows.slice(h+1).filter(x=>knKey(x[a])).map(x=>({an:x[a], name:x[n]||'', vals:cols.map(k=>x[k.i]||'')}))};
+}
+function knLoad(text){
+  const p = knParse(text||'');
+  if(!p || !p.list.length){ toast('Need a header row with Assessment No. and Name, and at least one learner','err'); return; }
+  const school=currentSchool(), title=qs('#knTitle').value.trim()||'KNEC Results';
+  if(school.knec && !confirm('Replace the KNEC results already saved?')) return;
+  school.knec={title, cols:p.cols, list:p.list}; saveDB(DB); renderDOS();
+}
+function knFile(f){ if(!f) return; if(!/\.(csv|tsv|txt)$/i.test(f.name)){ toast('Save the file as CSV first, or copy the cells and paste them','err'); return; } const r=new FileReader(); r.onload=()=>knLoad(r.result); r.readAsText(f); }
+function knRows(school){
+  const by={}; school.students.forEach(s=>{ if(knKey(s.assessNo)) by[knKey(s.assessNo)]=s; });
+  return school.knec.list.map(x=>({x, s:by[knKey(x.an)]}));
+}
+function knTable(k, rows){
+  return `<table><thead><tr><th>#</th><th>Assessment No.</th><th>Name (KNEC)</th>${k.cols.map(c=>`<th>${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r,i)=>`<tr><td>${i+1}</td><td>${escapeHtml(r.x.an)}</td><td>${escapeHtml(r.x.name)}</td>${r.x.vals.map(v=>`<td>${escapeHtml(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function knPrintOut(slips){
+  const school=currentSchool(), k=school.knec; let el=document.getElementById('knPrint');
+  if(!el){ el=document.createElement('div'); el.id='knPrint'; document.body.appendChild(el); }
+  const head=`<h2 style="text-align:center;margin:4px">${escapeHtml(school.name||'')}</h2><h3 style="text-align:center;margin:4px">${escapeHtml(k.title)}</h3>`;
+  const note='<p style="font-size:10px">School copy made from an imported file. It is not an official KNEC result slip.</p>';
+  el.innerHTML = slips ? k.list.map(x=>`<div class="knpage">${head}<p><b>${escapeHtml(x.name)}</b><br>Assessment No: ${escapeHtml(x.an)}</p><table>${k.cols.map((c,i)=>`<tr><th style="text-align:left">${escapeHtml(c)}</th><td>${escapeHtml(x.vals[i])}</td></tr>`).join('')}</table><p style="margin-top:30px">Head of Institution: ____________________</p>${note}</div>`).join('') : head+knTable(k, knRows(school))+note;
+  document.body.classList.add('knprinting');
+  window.addEventListener('afterprint', ()=>document.body.classList.remove('knprinting'), {once:true});
+  safePrint();
+}
+function knClear(){ if(confirm('Delete the imported KNEC results?')){ currentSchool().knec=null; saveDB(DB); renderDOS(); } }
+function tplKnec(school){
+  const k=school.knec; let out='';
+  if(k){
+    const rows=knRows(school), found=rows.filter(r=>r.s), miss=rows.filter(r=>!r.s);
+    const grades=new Set(found.map(r=>r.s.classId)), got=new Set(found.map(r=>r.s.id));
+    const absent=school.students.filter(s=>grades.has(s.classId) && !got.has(s.id));
+    out=`<div class="card"><h2>${escapeHtml(k.title)}</h2>
+    <p>${rows.length} in file · ${found.length} matched to your learners · ${miss.length} not matched · ${absent.length} learners in those grades missing from the file</p>
+    ${miss.length?`<p class="small"><b>Not matched:</b> ${miss.map(r=>escapeHtml(r.x.name+' ('+r.x.an+')')).join(', ')}</p>`:''}
+    ${absent.length?`<p class="small"><b>Missing results:</b> ${absent.map(s=>escapeHtml(s.name)).join(', ')}</p>`:''}
+    <div class="flexbtns"><button onclick="knPrintOut(false)">🖨 Print school list</button><button class="ghost" onclick="knPrintOut(true)">🖨 Print learner slips</button><button class="danger" onclick="knClear()">Delete</button></div>
+    <div style="overflow:auto">${knTable(k, rows)}</div></div>`;
+  }
+  return `<div class="card"><h2>📥 KNEC Results</h2>
+  <p class="small">Download your school's results from the KNEC school portal, then upload the CSV here, or copy the cells (with the header row) and paste them.</p>
+  <label>Title</label><input id="knTitle" placeholder="e.g. KJSEA Grade 9 results" value="${escapeHtml(k?k.title:'')}">
+  <label>CSV file</label><input type="file" accept=".csv,.tsv,.txt" onchange="knFile(this.files[0])">
+  <label>Or paste here</label><textarea id="knPaste" rows="4"></textarea>
+  <div class="flexbtns"><button onclick="knLoad(qs('#knPaste').value)">Import</button></div></div>${out}`;
+}
 </script>
 </body>
 </html>
